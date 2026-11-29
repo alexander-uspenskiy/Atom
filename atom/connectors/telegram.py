@@ -204,16 +204,26 @@ class Bridge:
             await self.api.call("setMyCommands", commands=COMMANDS)
             await self._profile(me)
             log.info("telegram bot @%s connected as '%s'", me.get("username"), self.name)
-            offset, delay = None, 1.0
+            offset, delay, fails = None, 1.0, 0
             while True:
                 try:
                     updates = await self.api.call("getUpdates", offset=offset, timeout=30,
                                                   allowed_updates=["message", "callback_query"])
-                    delay = 1.0
+                    if fails:
+                        # warning, not info: nothing configures a root handler, so the app's loggers sit at
+                        # WARNING via logging.lastResort and an info() here would never be seen. This fires
+                        # only after failures that were already warned about, so it stays rare.
+                        log.warning("telegram polling recovered after %d failed polls", fails)
+                    delay, fails = 1.0, 0
                 except TelegramError as e:
                     if e.code in (401, 404):
                         raise TelegramError("Telegram rejected the bot token (revoked or wrong).") from None
-                    log.warning("telegram poll error: %s", e)
+                    fails += 1
+                    # A network or DNS outage fails every poll, and the backoff caps at 30s, so an hour
+                    # offline is ~120 identical lines. Log the first, then every 20th, and the recovery
+                    # above: the outage stays visible without burying everything else in the log.
+                    if fails == 1 or fails % 20 == 0:
+                        log.warning("telegram poll error (%d in a row): %s", fails, e)
                     await asyncio.sleep(e.retry_after or delay)
                     delay = min(delay * 2, 30)
                     continue
