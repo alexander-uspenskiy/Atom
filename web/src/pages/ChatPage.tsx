@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, FolderGit2, MessageSquarePlus, MessagesSquare, Pencil, Plus, Trash2 } from "lucide-react";
-import { api, streamChat } from "../api/client";
+import { api, reattachChat, stopChat, streamChat } from "../api/client";
 import { qk, useActions, useConversations, useProjects } from "../api/hooks";
 import type { ConversationInfo, ConversationSummary, Message, PendingAction, Project } from "../api/types";
 import { LONG_TASK_MS, notify, userAway } from "../lib/notify";
@@ -228,7 +228,45 @@ export default function ChatPage() {
     }
   }, [location, params, convId, nav, send, setParams]);
 
-  const stop = () => abortRef.current?.abort();
+  // After a page reload the server may still be running this chat's turn: re-attach to it (replays, then follows).
+  const serverRunning = !!convId && !!conversations.data?.find((c) => c.id === convId)?.running;
+  const convIdNow = useRef(convId);
+  convIdNow.current = convId;
+  const convMsgs = useRef<Message[]>([]);
+  convMsgs.current = convQ.data?.messages ?? [];
+  const convReady = !!convQ.data;
+  useEffect(() => {
+    if (!convId || !serverRunning || abortRef.current || !convReady) return;
+    const id = convId;
+    const msgs = convMsgs.current;
+    const lastUser = [...msgs].reverse().find((m) => m.role === "user");
+    const ctl = new AbortController();
+    abortRef.current = ctl;
+    turnConv.current = id;
+    stick.current = true;
+    baseUsers.current = Math.max(0, countUsers(msgs) - 1);
+    dispatch({ t: "start", user: lastUser?.content ?? "", images: [] });
+    void (async () => {
+      let error: string | null = null;
+      try {
+        await reattachChat(id, (ev) => { if (ev.type === "error") error = ev.detail ?? "The assistant returned an error."; dispatch({ t: "ev", ev }); }, ctl.signal);
+      } catch (e) {
+        if (!ctl.signal.aborted && !(e instanceof DOMException && e.name === "AbortError")) error = errMsg(e);
+      }
+      dispatch({ t: "end", error });
+      if (ctl.signal.aborted) await new Promise((r) => setTimeout(r, 1200));
+      try {
+        await Promise.all([qc.refetchQueries({ queryKey: qk.conversation(id) }), qc.invalidateQueries({ queryKey: qk.conversations }), qc.invalidateQueries({ queryKey: ["actions"] }), qc.invalidateQueries({ queryKey: ["runs"] })]);
+      } catch { /* keep going */ }
+      if (abortRef.current === ctl) abortRef.current = null;
+      dispatch({ t: "clear" });
+      if (error) toast.error(error);
+    })();
+    // Leaving the chat only detaches the view; the turn keeps running on the server.
+    return () => { if (convIdNow.current !== id && abortRef.current === ctl) { ctl.abort(); abortRef.current = null; } };
+  }, [convId, serverRunning, convReady, qc, toast]);
+
+  const stop = () => { if (turnConv.current) void stopChat(turnConv.current); abortRef.current?.abort(); };
   /** Run an earlier prompt again (sent as a new message at the end of the chat). */
   const resend = (text: string) => { if (!abortRef.current) void send(text); };
   // Deliberately no abort on unmount: navigating to another page must not stop a running reply

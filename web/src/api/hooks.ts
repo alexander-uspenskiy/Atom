@@ -53,7 +53,7 @@ export const useProjects = () => useQuery({ queryKey: qk.projects, queryFn: api.
 /** Context-window usage of a chat. Lives under the conversation key, so any conversation invalidation refreshes it. */
 export const useContextUsage = (id: string | null, o: { effort?: string; thinking?: boolean } = {}) =>
   useQuery({ queryKey: [...qk.conversation(id ?? ""), "context", o.effort ?? null, o.thinking ?? null], queryFn: () => api.conversationContext(id as string, o), enabled: !!id, staleTime: 5000 });
-export const useConversations = () => useQuery({ queryKey: qk.conversations, queryFn: api.conversations });
+export const useConversations = () => useQuery({ queryKey: qk.conversations, queryFn: api.conversations, refetchInterval: (q) => (q.state.data?.some((c) => c.running) ? 3000 : false) });
 export const useStats = (days: number) => useQuery({ queryKey: qk.stats(days), queryFn: () => api.stats(days) });
 
 /** Invalidate queries by key prefix. */

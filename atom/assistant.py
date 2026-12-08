@@ -242,10 +242,106 @@ class TurnRun:
         self.svc.bus.publish_global("run_finished", run=self.svc.runs.get(self.id))
 
 
+class _LiveTurn:
+    """A chat turn running detached from any HTTP connection: events are buffered so a reloaded page can re-attach."""
+
+    def __init__(self, task: asyncio.Task | None = None):
+        self.task = task
+        self.buf: list[dict] = []
+        self.cond = asyncio.Condition()
+        self.done = False
+        self.stopped = False
+        self.started = time.time()
+        self.phase = "Waiting for the model…"
+        self.tools: dict[str, str] = {}
+
+    def track(self, ev: dict) -> None:
+        k = ev["type"]
+        if k == "tool_call":
+            self.tools[ev.get("id") or ev["name"]] = ev["name"]
+        elif k == "tool_result":
+            self.tools.pop(ev.get("id") or ev.get("name"), None)
+        elif k == "approval_required":
+            self.phase = "Waiting for your approval"
+            return
+        elif k == "token":
+            self.phase = "Thinking…" if ev.get("channel") == "reasoning" else "Writing reply…"
+            return
+        elif k == "message_start":
+            self.phase = "Waiting for the model…"
+            return
+        if self.tools:
+            n = next(iter(self.tools.values()))
+            if re.search(r"image|vision|zoom|screenshot", n, re.I):
+                self.phase = f"Waiting for visual model ({n})"
+            elif re.search(r"run|agent", n, re.I):
+                self.phase = f"Waiting for agent ({n})"
+            else:
+                self.phase = f"Running {n}…"
+
+
 class Assistant:
     def __init__(self, svc):
         self.svc = svc
         self._pending: dict[str, asyncio.Future] = {}        # tool_call id -> user's approve/deny decision
+        self.live: dict[str, _LiveTurn] = {}                 # conversation id -> turn in flight (survives page reloads)
+
+    def running(self) -> dict[str, dict]:
+        """Conversations with a turn in flight: id -> {started, phase}."""
+        return {cid: {"started": t.started, "phase": t.phase} for cid, t in self.live.items() if not t.done}
+
+    def stop(self, conv_id: str) -> bool:
+        t = self.live.get(conv_id)
+        if t is None or t.done:
+            return False
+        t.stopped = True
+        t.task.cancel()
+        return True
+
+    async def follow(self, conv_id: str) -> AsyncIterator[dict]:
+        """Replay the in-flight turn of a conversation from its start, then keep following it."""
+        t = self.live.get(conv_id)
+        if t is None:
+            raise NotFound("no turn is running in this conversation")
+        i = 0
+        while True:
+            while i < len(t.buf):
+                yield t.buf[i]
+                i += 1
+            if t.done:
+                return
+            async with t.cond:
+                await t.cond.wait_for(lambda: i < len(t.buf) or t.done)
+
+    async def _pump(self, conv_id: str, t: "_LiveTurn", events: asyncio.Queue, rec: Any) -> None:
+        final, error = None, None
+        try:
+            while True:
+                ev = await events.get()
+                if ev is None:
+                    break
+                if ev["type"] == "message_end":
+                    final = (ev["message"]["content"] or "").strip() or final
+                elif ev["type"] == "error":
+                    error = ev["detail"]
+                t.track(ev)
+                async with t.cond:
+                    t.buf.append(ev)
+                    t.cond.notify_all()
+        finally:
+            if not t.task.done():
+                t.task.cancel()
+                await asyncio.gather(t.task, return_exceptions=True)
+            status = "stopped" if t.stopped or (t.task.cancelled() and not error) else ("failed" if error else "done")
+            if status == "stopped":
+                error = "stopped by user"
+            if rec:
+                rec.finish(status, final, error if status != "done" else None)
+            async with t.cond:
+                t.done = True
+                t.cond.notify_all()
+            if self.live.get(conv_id) is t:
+                del self.live[conv_id]
 
     def decide(self, call_id: str, approve: bool) -> bool:
         """Resolve a pending manual-mode approval. False if nothing is waiting under that id."""
@@ -716,6 +812,8 @@ class Assistant:
         telegram = agent == TELEGRAM_AGENT
         if not svc.conversations.exists(conv_id):
             raise NotFound(f"conversation {conv_id} not found")
+        if conv_id in self.live and not self.live[conv_id].done:
+            raise Conflict("this conversation is already replying; wait for it or press Stop")
         eff = svc.settings.effective()
         mode = mode or eff.chat_mode
         if mode not in MODES:
@@ -739,27 +837,14 @@ class Assistant:
         except Exception:  # noqa: BLE001 - never let bookkeeping break the chat
             log.exception("could not record chat turn")
             rec = None
-        task = asyncio.create_task(self._loop(conv_id, think, effort, events, can_send_images, workdir, mode, can_approve,
-                                              agent, rec))
-        status, final, error = "stopped", None, "stopped by user"
-        try:
-            while True:
-                ev = await events.get()
-                if ev is None:
-                    status = "failed" if error and error != "stopped by user" else "done"
-                    error = None if status == "done" else error
-                    break
-                if ev["type"] == "message_end":
-                    final = (ev["message"]["content"] or "").strip() or final
-                elif ev["type"] == "error":
-                    error = ev["detail"]
-                yield ev
-        finally:
-            if not task.done():
-                task.cancel()
-                await asyncio.gather(task, return_exceptions=True)
-            if rec:
-                rec.finish(status, final, error if status != "done" else None)
+        live = _LiveTurn()
+        self.live[conv_id] = live
+        live.task = asyncio.create_task(self._loop(conv_id, think, effort, events, can_send_images, workdir, mode,
+                                                   can_approve, agent, rec))
+        asyncio.create_task(self._pump(conv_id, live, events, rec))
+        # The turn runs on its own: closing this stream (page reload, navigation) does not stop it. Only stop() does.
+        async for ev in self.follow(conv_id):
+            yield ev
 
     def tool_specs(self, can_send_images: bool = False, include_disabled: bool = False) -> list[dict]:
         """The tool specs the chat assistant can call in a session right now."""

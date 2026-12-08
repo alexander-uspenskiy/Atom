@@ -164,6 +164,14 @@ export const api = {
   stats: (days: number) => req<StatsSummary>("GET", `/stats/summary${qs({ days })}`),
 };
 
+/** Re-attach to a turn still running on the server (after a page reload): replays its events, then follows it. */
+export async function reattachChat(conversationId: string, onEvent: (ev: ChatEvent) => void, signal: AbortSignal): Promise<void> {
+  const res = await fetch(`/api/conversations/${encodeURIComponent(conversationId)}/stream`, { signal, headers: { Accept: "text/event-stream" } });
+  if (!res.ok) throw await errorFrom(res);
+  await readSSE(res, (raw) => { const ev = parseJSON<ChatEvent>(raw); if (ev) onEvent(ev); }, signal);
+}
+export const stopChat = (id: string) => fetch(`/api/conversations/${encodeURIComponent(id)}/stop`, { method: "POST" }).catch(() => undefined);
+
 /** POST a chat message and stream the SSE response. Resolves when the stream ends; abort via `signal`. */
 export async function streamChat(
   conversationId: string,

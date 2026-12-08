@@ -183,7 +183,7 @@ class VariableIn(BaseModel):
     domains: list[str] = []
 
 
-VERSION = "0.24.0"
+VERSION = "0.25.0"
 DIST = ROOT / "web" / "dist"
 
 
@@ -898,7 +898,22 @@ def create_app(services: Services | None = None, *, start_scheduler: bool = True
     # ------------------------------------------------------------------ chat
     @app.get("/api/conversations")
     async def list_conversations(request: Request):
-        return svc_of(request).conversations.list()
+        svc = svc_of(request)
+        live = svc.assistant.running()
+        return [{**c, **({"running": True, "phase": live[c["id"]]["phase"], "running_since": live[c["id"]]["started"]} if c["id"] in live else {})}
+                for c in svc.conversations.list()]
+
+    @app.get("/api/conversations/{cid}/stream")
+    async def reattach_conversation(request: Request, cid: str):
+        """Re-attach to a turn that is still running (e.g. after a page reload): replays its events, then follows."""
+        svc = svc_of(request)
+        if cid not in svc.assistant.running():
+            raise NotFound("no turn is running in this conversation")
+        return sse_response(svc.assistant.follow(cid), request)
+
+    @app.post("/api/conversations/{cid}/stop")
+    async def stop_conversation(request: Request, cid: str):
+        return {"stopped": svc_of(request).assistant.stop(cid)}
 
     @app.post("/api/conversations", status_code=201)
     async def create_conversation(request: Request, body: dict = Body(default={})):
