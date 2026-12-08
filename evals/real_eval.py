@@ -131,10 +131,10 @@ def _agent(svc: Services, name: str) -> dict:
 
 
 async def _run(svc: Services, agent: dict, task: str, *, images=None, start_url=None, max_steps=None,
-               allowed_domains=None):
+               allowed_domains=None, thinking=None, effort=None):
     rm = svc.run_manager
-    cfg = rm.resolve(agent, start_url=start_url, overrides={"max_steps": max_steps} if max_steps else None,
-                     trigger="api")
+    ov = {k: v for k, v in (("max_steps", max_steps), ("thinking", thinking), ("effort", effort)) if v}
+    cfg = rm.resolve(agent, start_url=start_url, overrides=ov or None, trigger="api")
     cfg.images = list(images or [])
     if allowed_domains is not None:
         cfg.allowed_domains = allowed_domains or None
@@ -167,10 +167,15 @@ async def foods(a) -> int:
         cases = cases[:a.limit]
     svc = await _start(a.profile)
     agent = _agent(svc, MEAL_AGENT)
+    if a.instructions:       # variant instructions for this run only (the stored agent is not modified)
+        agent = {**agent, "instructions": Path(a.instructions).read_text()}
+    state0 = svc.agents.get_state(agent["id"])["text"]
     rows = []
     for rep in range(a.repeat):
         for c in cases:
-            res = await _run(svc, agent, c["task"], images=c["images"], max_steps=agent.get("max_steps"))
+            svc.agents.set_state(agent["id"], "")        # every case starts without the previous meal's saved state
+            res = await _run(svc, agent, c["task"], images=c["images"], max_steps=agent.get("max_steps"),
+                             thinking=a.thinking, effort=a.effort)
             txt = _text(res)
             j = _json_of(txt) if res.status == "done" else None
             g, k = _totals(j)
@@ -184,8 +189,9 @@ async def foods(a) -> int:
             rows.append(row)
             print(f"{c['id']} {c['caption'][:30]:30s} {res.status:6s} food={row['is_food']} g={g} (ref {c['ref_grams']}) "
                   f"{res.wall_seconds:.0f}s")
+    svc.agents.set_state(agent["id"], state0)
     await svc.shutdown()
-    out = _out_dir(settings) / f"foods_{a.profile or settings.llm_profile}_{time.strftime('%Y%m%d-%H%M%S')}.json"
+    out = _out_dir(settings) / f"foods_{a.profile or settings.llm_profile}{a.tag}_{time.strftime('%Y%m%d-%H%M%S')}.json"
     out.write_text(json.dumps(rows, indent=1, ensure_ascii=False))
     summarize(rows)
     print(f"wrote {out}")
@@ -260,6 +266,10 @@ def main() -> None:
         if n == "foods":
             q.add_argument("--repeat", type=int, default=1)
             q.add_argument("--limit", type=int, default=0)
+            q.add_argument("--instructions", help="file with replacement agent instructions for this run")
+            q.add_argument("--thinking", choices=["off", "auto", "on"])
+            q.add_argument("--effort", choices=["low", "medium", "high", "xhigh"])
+            q.add_argument("--tag", default="", help="suffix for the result file name")
         else:
             q.add_argument("--only", nargs="*", choices=list(SCHEDULES))
     c = sp.add_parser("compare")

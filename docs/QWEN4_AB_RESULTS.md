@@ -38,8 +38,28 @@ Failure mode: 8 history cases are solid-orange blank images. Qwen4 invented a me
 ## Against the decision rule (docs/QWEN4_AB_PLAN.md)
 Speed (>= 2x) and zero CJK pass. Reliability does not yet: blank-image hallucination, 2 tool-call JSON failures, wider
 portion errors. Prefix-cache and memory checks were not completed (memory: both models together swapped heavily).
-Verdict so far: keep Qwen3.8 as default; Qwen4 is a candidate for fast, simple agents (DV-type) only.
+Round-1 verdict: keep Qwen3.8 as default (superseded by round 2 below: Qwen4 with tuned instructions was deployed as the active model in 0.23.0).
 
 ## Harness notes
 - `--profile` was silently overridden by the DB-stored llm_profile; fixed in `run_evals.py` and `real_eval.py`.
 - Telegram polling is disabled in `real_eval.py`; `run_evals.py` still starts it (conflicts with the live bot).
+
+## Round 2: Qwen4 with tuned instructions + thinking on, effort xhigh (76 food cases)
+Instructions: `evals/prompts/atomhealth_qwen4.md` (food check first, no reuse of saved state, max 3 zooms, portion sanity
+ranges, plate subtraction, short valid JSON). Run: `real_eval foods --profile qwen4u --instructions ... --thinking on
+--effort xhigh`; saved agent state is cleared before every case.
+
+| | Qwen3.8 | Qwen4 v1 (old instr., thinking off) | Qwen4 v2 (new instr., xhigh) |
+|---|---|---|---|
+| valid JSON | 75/76 | 74/76 | 76/76 |
+| is_food agrees with reference | 72/75 | 67/74 | 73/76 |
+| blank images reported as food (of 8) | 0 | 7 | 0 |
+| kcal consistent with macros | 54/75 | 62/74 | 63/76 |
+| grams within 25% of reference | 54/64 | 48/66 | 50/65 |
+| median / p90 wall | 75 / 126 s | 21.5 / 45 s | 54.8 / 144 s |
+| median decode tok/s | 4.8 | 22.9 | 35 |
+| max steps in one case | 6 | 49 | 24 |
+
+Outliers fixed: chicken soup 1500 g -> 370 g (ref 450), tuna rice salad 1892 g -> 272 g (ref 572), oats 645 g -> 289 g.
+Still weak: portion accuracy vs the reference (50/65 within 25%, vs 54/64) and one 24-step case (`f44`).
+Thinking at xhigh costs ~2.5x the wall time of Qwen4 v1 but is still ~1.4x faster than Qwen3.8 at median (p90 about equal).
