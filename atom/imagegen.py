@@ -138,7 +138,8 @@ async def _generate(s: Settings, prompt: str, size: str = "1024x1024", seed: int
     except httpx.ConnectError:
         folder = ("ops/imagegen-krea" if base == s.imagegen_krea_url else
                   "ops/imagegen-sdxl" if base == s.imagegen_sdxl_url else "ops/imagegen")
-        raise ImageGenError(f"image service is not running at {base} (start it with {folder}/run.sh)") from None
+        raise ImageGenError(f"image service is not running at {base}. Do not try to start it or search for it; tell the user "
+                            f"it is down (it is started with {folder}/run.sh on the Atom host, normally kept alive by launchd)") from None
     except httpx.TimeoutException:
         raise ImageGenError(f"image generation timed out after {s.imagegen_timeout_s}s") from None
     except httpx.HTTPError as e:
