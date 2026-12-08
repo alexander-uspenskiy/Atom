@@ -184,7 +184,7 @@ class VariableIn(BaseModel):
     domains: list[str] = []
 
 
-VERSION = "0.26.1"
+VERSION = "0.27.0"
 DIST = ROOT / "web" / "dist"
 
 
@@ -255,11 +255,14 @@ def create_app(services: Services | None = None, *, start_scheduler: bool = True
         if owns:
             svc.assistant.resume_interrupted()
         ticker = asyncio.create_task(_status_ticker(app))
+        sampler = asyncio.create_task(sysmon.sampler(lambda: svc.settings.effective().data_dir)) if owns else None
         try:
             yield
         finally:
             ticker.cancel()
-            await asyncio.gather(ticker, return_exceptions=True)
+            if sampler:
+                sampler.cancel()
+            await asyncio.gather(*[t for t in (ticker, sampler) if t], return_exceptions=True)
             if owns:
                 await svc.assistant.shutdown()      # before the database closes: interrupted turns save their state
                 await svc.shutdown()
@@ -346,6 +349,11 @@ def create_app(services: Services | None = None, *, start_scheduler: bool = True
     async def get_system(request: Request):
         """CPU / memory / disk used by the Atom processes (server, LLM, image services)."""
         return await sysmon.snapshot(svc_of(request).settings.effective().data_dir)
+
+    @app.get("/api/system/history")
+    async def get_system_history():
+        """Last 24 h of CPU / memory / disk samples (one per minute)."""
+        return sysmon.history()
 
     @app.get("/api/events")
     async def global_events(request: Request):

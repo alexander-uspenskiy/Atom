@@ -242,3 +242,6 @@ export interface SystemInfo {
   };
   at: number;
 }
+
+export interface SysSample { t: number; cpu: number; cpu_atom: number; mem: number; mem_atom: number; mem_total: number; disk_used?: number; disk_total?: number; disk_atom?: number }
+export interface SysHistory { interval: number; samples: SysSample[] }

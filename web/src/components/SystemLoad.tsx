@@ -1,5 +1,6 @@
 import { Cpu } from "lucide-react";
-import { useSystem } from "../api/hooks";
+import { useSystem, useSystemHistory } from "../api/hooks";
+import type { SysSample } from "../api/types";
 import { Card, CardHeader } from "./ui/Card";
 
 const gb = (b: number) => (b >= 1e11 ? `${(b / 1e9).toFixed(0)} GB` : b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`);
@@ -12,7 +13,39 @@ function Bar({ pct }: { pct: number }) {
   );
 }
 
+function Graph({ title, now, samples, total, total_label, main, atom }: {
+  title: string; now: string; samples: SysSample[]; total: number; total_label: string;
+  main: (s: SysSample) => number | undefined; atom: (s: SysSample) => number | undefined;
+}) {
+  const W = 400, H = 70;
+  const t1 = Date.now() / 1000, t0 = t1 - 24 * 3600;
+  const path = (f: (s: SysSample) => number | undefined, close: boolean) => {
+    const pts = samples.map((s) => ({ x: ((s.t - t0) / (t1 - t0)) * W, y: f(s) })).filter((p): p is { x: number; y: number } => p.y != null && p.x >= 0);
+    if (pts.length < 2) return "";
+    const line = pts.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)},${(H - Math.min(1, p.y / total) * H).toFixed(1)}`).join("");
+    return close ? `${line}L${pts[pts.length - 1].x.toFixed(1)},${H}L${pts[0].x.toFixed(1)},${H}Z` : line;
+  };
+  const vals = samples.map(main).filter((v): v is number => v != null);
+  const peak = vals.length ? Math.max(...vals) : 0;
+  return (
+    <div>
+      <div className="mb-1 flex justify-between"><span>{title}</span><span className="font-mono">{now}</span></div>
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="h-[70px] w-full rounded border border-line bg-bg">
+        {[0.25, 0.5, 0.75].map((g) => <line key={g} x1="0" x2={W} y1={H * g} y2={H * g} stroke="currentColor" className="text-line" strokeWidth="0.5" vectorEffect="non-scaling-stroke" />)}
+        <path d={path(main, true)} className="fill-accent/20" />
+        <path d={path(main, false)} fill="none" className="stroke-accent" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+        <path d={path(atom, false)} fill="none" className="stroke-amber-500" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+      </svg>
+      <div className="mt-0.5 flex justify-between text-[10px] text-muted">
+        <span>24 h ago</span><span>peak {peak ? (total_label === "%" ? `${Math.round(peak)}%` : gb(peak)) : "–"} · scale 0–{total_label === "%" ? "100%" : gb(total)}</span><span>now</span>
+      </div>
+    </div>
+  );
+}
+
 export function SystemLoad() {
+  const hist = useSystemHistory().data?.samples ?? [];
+  const last = hist[hist.length - 1];
   const q = useSystem();
   const d = q.data;
   return (
@@ -51,6 +84,18 @@ export function SystemLoad() {
           <div>
             <div className="mb-1 flex justify-between"><span>Machine CPU load (1 / 5 / 15 min)</span><span className="font-mono">{d.load_avg.join(" / ")}</span></div>
             <Bar pct={(d.load_avg[0] / d.cpu_count) * 100} />
+          </div>
+          <div className="space-y-3 border-t border-line pt-3">
+            <div className="flex items-center gap-3 text-muted">
+              <span>History, last 24 h</span>
+              <span className="flex items-center gap-1"><i className="inline-block h-0.5 w-3 bg-accent" />machine</span>
+              <span className="flex items-center gap-1"><i className="inline-block h-0.5 w-3 bg-amber-500" />Atom</span>
+            </div>
+            {hist.length < 2 ? <p className="text-muted">Collecting samples (one per minute)…</p> : (<>
+              <Graph title="CPU" now={last ? `${last.cpu}% machine · ${last.cpu_atom}% Atom` : ""} samples={hist} total={100} total_label="%" main={(s) => s.cpu} atom={(s) => s.cpu_atom} />
+              <Graph title="Memory" now={last ? `${gb(last.mem)} machine · ${gb(last.mem_atom)} Atom` : ""} samples={hist} total={last?.mem_total || 1} total_label="B" main={(s) => s.mem} atom={(s) => s.mem_atom} />
+              {last?.disk_total && <Graph title="Disk" now={`${gb(last.disk_used ?? 0)} used · ${gb(last.disk_atom ?? 0)} Atom data`} samples={hist} total={last.disk_total} total_label="B" main={(s) => s.disk_used} atom={(s) => s.disk_atom} />}
+            </>)}
           </div>
           {d.disk && (
             <div>

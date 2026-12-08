@@ -1,7 +1,7 @@
 import type {
   Agent, AgentInput, AgentState, ChatBody, ChatEvent, CompactResult, ContextUsage, Conversation, ConversationInfo, Project, Memory, MemoryInput, PendingAction,
   RunDetail, RunList, RunOverrides, RunSummary, Schedule, SchedulePreview, ScheduleInput, ScheduleTrigger,
-  ImageLabBody, ImageLabModels, ImageLabResult, UploadInfo, ModelsPayload, ConnectorsPayload, McpServerConfig, McpStatus, Variable, VariableIn, SettingsResponse, SettingValue, Skill, StatsSummary, Status, SystemInfo, ToolInfo,
+  ImageLabBody, ImageLabModels, ImageLabResult, UploadInfo, ModelsPayload, ConnectorsPayload, McpServerConfig, McpStatus, Variable, VariableIn, SettingsResponse, SettingValue, Skill, StatsSummary, Status, SystemInfo, SysHistory, ToolInfo,
 } from "./types";
 import { parseJSON, readSSE } from "./sse";
 
@@ -67,6 +67,7 @@ export const api = {
   imagelabGenerate: (body: ImageLabBody, signal?: AbortSignal) => req<ImageLabResult>("POST", "/imagelab/generate", body, signal),
   status: () => req<Status>("GET", "/status"),
   system: () => req<SystemInfo>("GET", "/system"),
+  systemHistory: () => req<SysHistory>("GET", "/system/history"),
   models: () => req<ModelsPayload>("GET", "/models"),
   activateModel: (id: string) => req<ModelsPayload>("POST", `/models/${id}/activate`, { start: true }),
   modelAction: (id: string, action: "start" | "stop" | "download") => req<ModelsPayload>("POST", `/models/${id}/${action}`),

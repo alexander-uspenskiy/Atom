@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import re
 import shutil
@@ -124,3 +125,85 @@ def _snapshot_procs() -> dict:
 async def snapshot(data_dir: Path) -> dict:
     snap, disk = await asyncio.gather(asyncio.to_thread(_snapshot_procs), _disk(data_dir))
     return {**snap, "disk": disk, "at": time.time()}
+
+
+# ---------------------------------------------------------------- 24 h history
+HISTORY_SECONDS = 24 * 3600
+SAMPLE_EVERY = 60.0
+_history: list[dict] = []
+
+
+def _machine_cpu() -> float | None:
+    """Machine-wide CPU busy % (user+sys) over ~1 s, from top's second sample."""
+    lines = [l for l in _run("top", "-l", "2", "-s", "1", "-n", "0", timeout=15.0).splitlines() if l.startswith("CPU usage")]
+    m = re.search(r"([\d.]+)% idle", lines[-1]) if lines else None
+    return round(100 - float(m.group(1)), 1) if m else None
+
+
+def _history_file(data_dir: Path) -> Path:
+    return data_dir / "system_history.jsonl"
+
+
+def _load_history(data_dir: Path) -> None:
+    _history.clear()
+    cutoff = time.time() - HISTORY_SECONDS
+    try:
+        for line in _history_file(data_dir).read_text().splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if row.get("t", 0) >= cutoff:
+                _history.append(row)
+    except OSError:
+        pass
+
+
+def _save_history(data_dir: Path) -> None:
+    try:
+        f = _history_file(data_dir)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text("\n".join(json.dumps(r) for r in _history) + "\n")
+        tmp.replace(f)
+    except OSError:
+        pass
+
+
+async def _sample(data_dir: Path) -> None:
+    snap, cpu = await asyncio.gather(asyncio.to_thread(_snapshot_procs), asyncio.to_thread(_machine_cpu))
+    disk = await _disk(data_dir)
+    n = snap["cpu_count"]
+    row = {
+        "t": round(time.time()),
+        "cpu": cpu if cpu is not None else round(min(100.0, snap["load_avg"][0] / n * 100), 1),
+        "cpu_atom": round(min(100.0, snap["total"]["cpu_percent"] / n), 1),
+        "mem": snap["memory"]["used_bytes"],
+        "mem_atom": snap["total"]["rss_bytes"],
+        "mem_total": snap["memory"]["total_bytes"],
+    }
+    if disk:
+        row.update(disk_used=disk["volume_total_bytes"] - disk["volume_free_bytes"], disk_total=disk["volume_total_bytes"], disk_atom=disk["data_bytes"])
+    _history.append(row)
+    cutoff = time.time() - HISTORY_SECONDS
+    while _history and _history[0]["t"] < cutoff:
+        _history.pop(0)
+    await asyncio.to_thread(_save_history, data_dir)
+
+
+async def sampler(get_data_dir) -> None:
+    """Background task: record a sample every minute (history survives restarts via data/system_history.jsonl)."""
+    data_dir = get_data_dir()
+    await asyncio.to_thread(_load_history, data_dir)
+    while True:
+        try:
+            await _sample(get_data_dir())
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            pass
+        await asyncio.sleep(SAMPLE_EVERY)
+
+
+def history() -> dict:
+    return {"interval": SAMPLE_EVERY, "samples": list(_history)}
