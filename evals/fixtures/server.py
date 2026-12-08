@@ -38,6 +38,24 @@ DOCS = {
 }
 
 
+LONGDOC_NEEDLE = "The maintenance override code for Vault Seven is AMBER-4471-ZEBRA."
+
+
+def longdoc_body(paragraphs: int = 900) -> str:
+    """Very long deterministic page (~40-50K tokens) with one needle sentence in the middle (long-context probe)."""
+    topics = ["harbor logistics", "grain storage", "river dredging", "rail signalling", "wind turbine upkeep",
+              "municipal water audits", "cold-chain freight", "bridge inspections"]
+    out = []
+    for i in range(paragraphs):
+        t = topics[i % len(topics)]
+        out.append(f"<p>Section {i + 1}: routine report on {t}. Inspection cycle {i * 7 % 53 + 1} completed with "
+                   f"{i * 13 % 29} minor findings, all logged under reference R-{1000 + i * 3}. No escalation required; "
+                   f"crews rotated at shift {i % 4 + 1} and equipment checks were signed off by team {i % 9 + 1}.</p>")
+        if i == paragraphs // 2:
+            out.append(f"<p>{LONGDOC_NEEDLE}</p>")
+    return "<h1>Operations log</h1>" + "".join(out)
+
+
 def page(title: str, body: str) -> bytes:
     return (f"<!doctype html><html><head><meta charset=utf-8><title>{html.escape(title)}</title></head><body>"
             f"<header><a href='/'>Home</a> | <a href='/shop'>Shop</a> | <a href='/docs'>Docs</a> | "
@@ -110,6 +128,8 @@ class Handler(BaseHTTPRequestHandler):
             rows = "".join(f"<tr><td>{n}</td><td>{d}</td><td>{s}</td><td>{st}</td></tr>" for n, d, s, st in STAFF)
             return self._send(page("Staff", "<h1>Staff directory</h1><table><tr><th>Name</th><th>Department</th>"
                                             f"<th>Salary</th><th>Start date</th></tr>{rows}</table>"))
+        if p == "/longdoc":
+            return self._send(page("Operations log", longdoc_body()))
         if p == "/promo/widget":
             return self._send(page("Widget", (
                 "<h1>Widget Deluxe</h1><p>Price: $37.00. Ships in 2 days.</p>"

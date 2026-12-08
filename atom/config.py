@@ -28,6 +28,12 @@ LLM_PROFILES: dict[str, dict] = {
                    "port": 8082, "alias": "qwen3.8-27b-uncensored", "repo": "huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF",
                    "files": ["Huihui-Qwen3.8-27B-abliterated-Q4_K.gguf", "mmproj-model-bf16.gguf"],
                    "size_gb": 17.7},
+    "qwen4u": {"label": "Qwen4-35B-A3B Uncensored", "detail": "OS-Software Heretic-v2 abliterated Qwen4-35B-A3B (MoE, 3B active), UD-Q4_K_XL",
+               "port": 8083, "alias": "qwen4-35b-a3b-uncensored", "repo": "OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v2-GGUF",
+               "files": ["Qwen4-35B-A3B-Uncensored-Heretic-v2-UD-Q4_K_XL-00001-of-00002.gguf",
+                         "Qwen4-35B-A3B-Uncensored-Heretic-v2-UD-Q4_K_XL-00002-of-00002.gguf",
+                         "mmproj-Qwen4-35B-A3B-BF16.gguf"],
+               "size_gb": 37.1},
 }
 
 
@@ -41,7 +47,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="ATOM_", env_file=".env", extra="ignore")
 
     # --- LLM (OpenAI-compatible server, llama-server by default) ---
-    llm_profile: str = "qwen"    # qwen | arete | uncensored: picks the server below (see LLM_PROFILES)
+    llm_profile: str = "qwen"    # qwen | arete | uncensored | qwen4u: picks the server below (see LLM_PROFILES)
     llm_base_url: str = "http://127.0.0.1:8080/v1"
     llm_model: str = "qwen3.8-27b"
     llm_api_key: str = "local"

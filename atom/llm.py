@@ -121,6 +121,8 @@ class LLM:
                    on_delta: DeltaCb | None = None, profile: str | None = None) -> LLMResult:
         s = self.s
         base_url, model = self.target(profile)
+        if model.startswith("qwen4") and effort == "medium":
+            effort = "high"      # the Qwen4 template only accepts xhigh | high | low | off
         body: dict[str, Any] = {
             "model": model, "messages": messages, "max_tokens": max_tokens,
             "temperature": s.temperature if temperature is None else temperature,
