@@ -7,6 +7,7 @@ import type { SettingField, SettingValue } from "../api/types";
 import { Connectors } from "../components/Connectors";
 import { NotificationsCard } from "../components/NotificationsCard";
 import { McpServers } from "../components/McpServers";
+import { SystemLoad } from "../components/SystemLoad";
 import { Variables } from "../components/Variables";
 import { Page } from "../components/Page";
 import { Button, IconButton } from "../components/ui/Button";
@@ -131,6 +132,7 @@ export default function SettingsPage() {
             </div>
           </Card>
         ))}
+        <SystemLoad />
         <NotificationsCard />
         <Variables />
         <Connectors />

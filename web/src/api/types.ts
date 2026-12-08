@@ -228,3 +228,17 @@ export interface ImageLabBody {
   sampler?: string | null; negative_prompt?: string | null; image_id?: string | null; strength?: number | null;
 }
 export interface ImageLabResult { path: string; model: string; seed: number; width: number; height: number; seconds: number; image_to_image?: boolean }
+
+export interface SysGroup { key: string; label: string; processes: number; cpu_percent: number; rss_bytes: number }
+export interface SystemInfo {
+  groups: SysGroup[];
+  total: { processes: number; cpu_percent: number; rss_bytes: number };
+  cpu_count: number;
+  load_avg: number[];
+  memory: { total_bytes: number; used_bytes: number };
+  disk: null | {
+    data_bytes: number; breakdown: Record<string, number>;
+    volume_total_bytes: number; volume_free_bytes: number;
+  };
+  at: number;
+}

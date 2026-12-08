@@ -29,6 +29,7 @@ export const qk = {
 export const useImageModels = () =>
   useQuery({ queryKey: ["imagelab-models"], queryFn: api.imagelabModels, refetchInterval: 15000 });
 export const useStatus = () => useQuery({ queryKey: qk.status, queryFn: api.status, refetchInterval: 15000 });
+export const useSystem = () => useQuery({ queryKey: ["system"], queryFn: api.system, refetchInterval: 5000 });
 export const useModels = (poll: number | false = false) =>
   useQuery({ queryKey: qk.models, queryFn: api.models, refetchInterval: poll });
 export const useUploadInfo = (id: string) => useQuery({ queryKey: ["upload", id], queryFn: () => api.uploadInfo(id), staleTime: Infinity, retry: false });

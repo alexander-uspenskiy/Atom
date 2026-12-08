@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Streamin
 
 from .. import imagegen
 from .. import stats as stats_mod
+from .. import sysmon
 from ..assistant import Assistant
 from ..config import LLM_PROFILES, ROOT
 from ..db import jload, new_id
@@ -183,7 +184,7 @@ class VariableIn(BaseModel):
     domains: list[str] = []
 
 
-VERSION = "0.25.0"
+VERSION = "0.26.0"
 DIST = ROOT / "web" / "dist"
 
 
@@ -337,6 +338,11 @@ def create_app(services: Services | None = None, *, start_scheduler: bool = True
     @app.get("/api/status")
     async def get_status(request: Request):
         return await status_payload(svc_of(request))
+
+    @app.get("/api/system")
+    async def get_system(request: Request):
+        """CPU / memory / disk used by the Atom processes (server, LLM, image services)."""
+        return await sysmon.snapshot(svc_of(request).settings.effective().data_dir)
 
     @app.get("/api/events")
     async def global_events(request: Request):
