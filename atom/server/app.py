@@ -184,7 +184,7 @@ class VariableIn(BaseModel):
     domains: list[str] = []
 
 
-VERSION = "0.26.0"
+VERSION = "0.26.1"
 DIST = ROOT / "web" / "dist"
 
 
@@ -252,6 +252,8 @@ def create_app(services: Services | None = None, *, start_scheduler: bool = True
         app.state.svc = svc
         svc.assistant = Assistant(svc)
         await svc.startup(scheduler=start_scheduler)
+        if owns:
+            svc.assistant.resume_interrupted()
         ticker = asyncio.create_task(_status_ticker(app))
         try:
             yield
@@ -259,6 +261,7 @@ def create_app(services: Services | None = None, *, start_scheduler: bool = True
             ticker.cancel()
             await asyncio.gather(ticker, return_exceptions=True)
             if owns:
+                await svc.assistant.shutdown()      # before the database closes: interrupted turns save their state
                 await svc.shutdown()
 
     app = FastAPI(title="Atom", version=VERSION, lifespan=lifespan)

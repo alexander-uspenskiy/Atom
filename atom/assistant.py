@@ -251,6 +251,7 @@ class _LiveTurn:
         self.cond = asyncio.Condition()
         self.done = False
         self.stopped = False
+        self.params: dict | None = None          # how to restart this turn after a server restart
         self.started = time.time()
         self.phase = "Waiting for the model…"
         self.tools: dict[str, str] = {}
@@ -285,6 +286,7 @@ class Assistant:
         self.svc = svc
         self._pending: dict[str, asyncio.Future] = {}        # tool_call id -> user's approve/deny decision
         self.live: dict[str, _LiveTurn] = {}                 # conversation id -> turn in flight (survives page reloads)
+        self.closing = False                                 # server is shutting down: cancelled turns are "interrupted", not "stopped"
 
     def running(self) -> dict[str, dict]:
         """Conversations with a turn in flight: id -> {started, phase}."""
@@ -297,6 +299,50 @@ class Assistant:
         t.stopped = True
         t.task.cancel()
         return True
+
+    def _interrupted_file(self):
+        return self.svc.settings.effective().data_dir / "interrupted_turns.json"
+
+    async def shutdown(self) -> None:
+        """Server is going down: remember the turns in flight so they can resume, then cancel them cleanly
+        (each saves its partial reply marked as interrupted, while the database is still open)."""
+        self.closing = True
+        turns = [(cid, t) for cid, t in self.live.items() if not t.done and not t.stopped and t.task]
+        saved = [{"conv_id": cid, **t.params} for cid, t in turns if t.params and t.params.get("agent") != TELEGRAM_AGENT]
+        try:
+            if saved:
+                self._interrupted_file().write_text(json.dumps(saved))
+        except OSError:
+            log.exception("could not save interrupted turns")
+        for _, t in turns:
+            t.task.cancel()
+        await asyncio.gather(*(t.task for _, t in turns), return_exceptions=True)
+
+    def resume_interrupted(self) -> None:
+        """After a restart, continue the chat turns that the previous server process interrupted."""
+        f = self._interrupted_file()
+        try:
+            items = json.loads(f.read_text())
+            f.unlink()
+        except (OSError, ValueError):
+            return
+        if items:
+            asyncio.create_task(self._resume_all(items))
+
+    async def _resume_all(self, items: list[dict]) -> None:
+        await asyncio.sleep(5)                       # let the model server and connectors come up
+        for it in items:
+            cid = it.pop("conv_id", None)
+            try:
+                if not cid or not self.svc.conversations.exists(cid) or (cid in self.live and not self.live[cid].done):
+                    continue
+                log.info("resuming chat turn interrupted by restart: %s", cid)
+                async for _ in self.converse(
+                        cid, "The server restarted and cut off your previous reply. Continue with the remaining steps of "
+                             "my last request; do not repeat what is already done.", **it):
+                    pass
+            except Exception:  # noqa: BLE001 - one chat failing to resume must not block the others
+                log.exception("could not resume chat turn %s", cid)
 
     async def follow(self, conv_id: str) -> AsyncIterator[dict]:
         """Replay the in-flight turn of a conversation from its start, then keep following it."""
@@ -838,6 +884,8 @@ class Assistant:
             log.exception("could not record chat turn")
             rec = None
         live = _LiveTurn()
+        live.params = {"thinking": think, "effort": effort, "can_send_images": can_send_images, "workdir": workdir,
+                       "mode": mode, "can_approve": can_approve, "agent": agent}
         self.live[conv_id] = live
         live.task = asyncio.create_task(self._loop(conv_id, think, effort, events, can_send_images, workdir, mode,
                                                    can_approve, agent, rec))
@@ -942,11 +990,14 @@ class Assistant:
             # is not left with a dangling question. (Stopped while summarising: the reply was already complete.)
             if st["compacting"]:
                 raise
+            mark = "_(interrupted: server restarted)_" if self.closing else "_(stopped)_"
             if acc["content"].strip() or acc["reasoning"].strip():
-                svc.conversations.append(conv_id, "assistant", acc["content"].rstrip() + "\n\n_(stopped)_",
+                svc.conversations.append(conv_id, "assistant", acc["content"].rstrip() + "\n\n" + mark,
                                          reasoning=acc["reasoning"] or None)
             else:
-                svc.conversations.append(conv_id, "assistant", "_(stopped before the model replied)_")
+                svc.conversations.append(conv_id, "assistant",
+                                         "_(interrupted: server restarted before the model replied)_" if self.closing
+                                         else "_(stopped before the model replied)_")
             raise
         except LLMError as e:
             await events.put({"type": "error", "detail": str(e)})
