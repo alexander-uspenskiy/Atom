@@ -102,3 +102,21 @@ export function turnReducer(s: LiveTurn, a: TurnAction): LiveTurn {
     }
   }
 }
+
+/** Human-readable "what is the turn waiting for right now" for the status indicators. */
+export function turnPhase(t: LiveTurn): string {
+  if (!t.streaming) return "";
+  const last = t.msgs[t.msgs.length - 1];
+  const pending = last?.tools.filter((x) => !x.done) ?? [];
+  if (pending.some((x) => x.approval === "pending")) return "Waiting for your approval";
+  if (pending.length) {
+    const n = pending[0].name;
+    if (/image|vision|zoom|screenshot/i.test(n)) return `Waiting for visual model (${n})`;
+    if (/run|agent/i.test(n)) return `Waiting for agent (${n})`;
+    return `Running ${n}…`;
+  }
+  if (last && !last.ended && last.runIds.length && !last.content) return "Waiting for agent run";
+  if (last?.content) return "Writing reply…";
+  if (last?.reasoning) return "Thinking…";
+  return "Waiting for the model…";
+}

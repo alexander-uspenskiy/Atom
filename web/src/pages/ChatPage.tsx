@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FolderGit2, MessageSquarePlus, MessagesSquare, Pencil, Plus, Trash2 } from "lucide-react";
+import { Loader2, FolderGit2, MessageSquarePlus, MessagesSquare, Pencil, Plus, Trash2 } from "lucide-react";
 import { api, streamChat } from "../api/client";
 import { qk, useActions, useConversations, useProjects } from "../api/hooks";
 import type { ConversationInfo, ConversationSummary, Message, PendingAction, Project } from "../api/types";
 import { LONG_TASK_MS, notify, userAway } from "../lib/notify";
-import { emptyTurn, turnReducer, type ToolView } from "../lib/chatState";
+import { emptyTurn, turnPhase, turnReducer, type ToolView } from "../lib/chatState";
 import { lsGet, lsSet } from "../lib/storage";
 import { errMsg, fmtRelative, truncate } from "../lib/format";
 import { cn } from "../lib/cn";
@@ -281,11 +281,25 @@ export default function ChatPage() {
     setProjToDelete(null);
     setProjDialog(null);
   };
+  const liveId = turn.streaming ? turnConv.current : null;
+  const phase = turnPhase(turn);
+  useEffect(() => {
+    const base = document.title.replace(/^● /, "");
+    document.title = turn.streaming ? `● ${base}` : base;
+    return () => { document.title = base; };
+  }, [turn.streaming]);
   const chatRow = (c: ConversationInfo) => (
     <div key={c.id} className={cn("group flex items-center gap-1 rounded-md pr-1", c.id === convId ? "bg-accent/10" : "hover:bg-surface2")}>
       <button type="button" className="min-w-0 flex-1 px-2 py-1.5 text-left" aria-current={c.id === convId} onClick={() => setParams({ c: c.id })}>
         <div className={cn("truncate text-sm", c.id === convId && "font-medium text-accent")}>{truncate(c.title, 60) || "Untitled chat"}</div>
-        <div className="text-[11px] text-muted">{c.message_count ?? 0} msgs · {fmtRelative(c.updated_at)}</div>
+        {c.id === liveId ? (
+          <div className="flex items-center gap-1.5 text-[11px] font-medium text-accent" role="status" data-testid="chat-running">
+            <Loader2 className="h-3 w-3 shrink-0 animate-spin" aria-hidden />
+            <span className="truncate">{phase}</span>
+          </div>
+        ) : (
+          <div className="text-[11px] text-muted">{c.message_count ?? 0} msgs · {fmtRelative(c.updated_at)}</div>
+        )}
       </button>
       <IconButton label="Delete conversation" className="opacity-0 focus-visible:opacity-100 group-hover:opacity-100" onClick={() => setToDelete(c.id)}>
         <Trash2 className="h-3.5 w-3.5" />
@@ -392,6 +406,9 @@ export default function ChatPage() {
                   ))}
                   {turn.streaming && (turn.msgs.length === 0 || turn.msgs[turn.msgs.length - 1].ended) && (
                     <AssistantView v={{ key: "pending", reasoning: "", content: "", tools: [], actions: [], pendingActionIds: [], runIds: [], streaming: true }} />
+                  )}
+                  {turn.streaming && showTurn && (
+                    <p className="flex items-center gap-1.5 text-xs text-accent" role="status"><Loader2 className="h-3 w-3 animate-spin" aria-hidden />{phase}</p>
                   )}
                   {turn.note && <p className="text-xs text-muted" role="status">{turn.note}</p>}
                   {turn.error && (
