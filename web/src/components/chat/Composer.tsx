@@ -57,7 +57,7 @@ export function Composer({
           aria-label="Message"
           rows={1}
           className="block max-h-[200px] w-full resize-none bg-transparent px-3 py-2 text-sm outline-none placeholder:text-muted/70"
-          placeholder="Ask Atom anything — it can schedule runs, create agents, save memories…  (Enter to send, Shift+Enter for newline)"
+          placeholder="Ask Atom anything, or type /init in a project to learn its folder…  (Enter to send, Shift+Enter for newline)"
           value={value}
           disabled={disabled}
           onChange={(e) => onChange(e.target.value)}

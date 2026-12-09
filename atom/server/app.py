@@ -13,7 +13,7 @@ from typing import Any, AsyncIterator
 from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 
-from .. import imagegen
+from .. import atomfile, imagegen
 from .. import stats as stats_mod
 from .. import sysmon
 from ..assistant import Assistant
@@ -184,7 +184,7 @@ class VariableIn(BaseModel):
     domains: list[str] = []
 
 
-VERSION = "0.27.0"
+VERSION = "0.28.0"
 DIST = ROOT / "web" / "dist"
 
 
@@ -936,6 +936,23 @@ def create_app(services: Services | None = None, *, start_scheduler: bool = True
     async def create_conversation(request: Request, body: dict = Body(default={})):
         return svc_of(request).conversations.create(body.get("title"), body.get("project_id"))
 
+    # ------------------------------------------------------------------ .atom/atom.json (user + project level)
+    @app.get("/api/atom")
+    async def get_atom(request: Request, project_id: str | None = None):
+        svc = svc_of(request)
+        folder = skill_folder(svc, project_id)
+        home = svc.settings.effective().skills_dir.parent
+        return {**atomfile.load(home, folder), "scope": "project" if folder else "user",
+                "path": str(atomfile.path_for(home, folder)), "allowed_settings": list(atomfile.SETTINGS_ALLOWED)}
+
+    @app.put("/api/atom")
+    async def put_atom(request: Request, body: dict = Body(...), project_id: str | None = None):
+        svc = svc_of(request)
+        folder = skill_folder(svc, project_id)
+        home = svc.settings.effective().skills_dir.parent
+        cur = atomfile.load(home, folder)
+        return atomfile.save(home, folder, {**cur, **{k: body[k] for k in ("instructions", "settings", "knowledge") if k in body}})
+
     # ------------------------------------------------------------------ projects
     @app.get("/api/projects")
     async def list_projects(request: Request):
@@ -1001,6 +1018,11 @@ def create_app(services: Services | None = None, *, start_scheduler: bool = True
             raise Invalid("effort must be low, medium or xhigh")
         proj = svc.conversations.project_of(cid)
         workdir = (proj or {}).get("folder") or (body.get("workdir") or "").strip() or None   # a project's folder wins
+        if atomfile.expand(content):
+            if not workdir:
+                raise Invalid("/init needs a project folder: put this chat in a project (or set a working folder).")
+            if not svc.settings.effective().terminal_enabled:
+                raise Invalid("/init reads the folder with the file tools: turn on 'Enable terminal' in Settings → Terminal.")
         if body.get("mode") not in (None, "auto", "manual", "plan"):
             raise Invalid("mode must be auto, manual or plan")
         agent_name = (body.get("agent") or "").strip()

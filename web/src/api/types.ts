@@ -135,6 +135,11 @@ export interface Message {
   run_id?: string | null; stats?: MessageStats | null; images?: string[]; created_at?: number;
 }
 export interface ConversationInfo { id: string; title?: string | null; updated_at?: number; message_count?: number; project_id?: string | null; running?: boolean; phase?: string; running_since?: number }
+export interface AtomFile {
+  instructions: string; settings: Record<string, string | number | boolean>;
+  knowledge: { text: string; source: string; added: number }[];
+  scope: "user" | "project"; path: string; allowed_settings: string[];
+}
 export interface Project { id: string; name: string; folder: string | null; chat_count?: number; updated_at?: number }
 export interface Conversation { id: string; title?: string | null; project_id?: string | null; messages: Message[]; summary?: ConversationSummary | null }
 export interface ConversationSummary { upto_seq: number; pruned_upto: number; text: string; updated_at?: number }

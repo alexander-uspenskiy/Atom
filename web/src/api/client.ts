@@ -1,5 +1,5 @@
 import type {
-  Agent, AgentInput, AgentState, ChatBody, ChatEvent, CompactResult, ContextUsage, Conversation, ConversationInfo, Project, Memory, MemoryInput, PendingAction,
+  Agent, AgentInput, AtomFile, AgentState, ChatBody, ChatEvent, CompactResult, ContextUsage, Conversation, ConversationInfo, Project, Memory, MemoryInput, PendingAction,
   RunDetail, RunList, RunOverrides, RunSummary, Schedule, SchedulePreview, ScheduleInput, ScheduleTrigger,
   ImageLabBody, ImageLabModels, ImageLabResult, UploadInfo, ModelsPayload, ConnectorsPayload, McpServerConfig, McpStatus, Variable, VariableIn, SettingsResponse, SettingValue, Skill, StatsSummary, Status, SystemInfo, SysHistory, ToolInfo,
 } from "./types";
@@ -148,6 +148,9 @@ export const api = {
   createConversation: (title: string | null = null, project_id: string | null = null) =>
     req<ConversationInfo>("POST", "/conversations", { title, project_id }),
   projects: () => req<Project[]>("GET", "/projects"),
+  atomFile: (projectId?: string | null) => req<AtomFile>("GET", `/atom${qs({ project_id: projectId ?? undefined })}`),
+  saveAtomFile: (projectId: string | null, body: Partial<Pick<AtomFile, "instructions" | "knowledge">>) =>
+    req<AtomFile>("PUT", `/atom${qs({ project_id: projectId ?? undefined })}`, body),
   createProject: (b: { name: string; folder: string }) => req<Project>("POST", "/projects", b),
   updateProject: (id: string, b: { name: string; folder: string }) => req<Project>("PUT", `/projects/${encodeURIComponent(id)}`, b),
   deleteProject: (id: string) => req<void>("DELETE", `/projects/${encodeURIComponent(id)}`),

@@ -15,6 +15,7 @@ from datetime import datetime
 from typing import Any, AsyncIterator
 from zoneinfo import ZoneInfo
 
+from . import atomfile
 from .llm import LLMError
 from .scheduler import describe, normalize_trigger
 from .runs import new_run_id
@@ -94,6 +95,10 @@ TOOLS = [
           {"name": {"type": "string", "description": "lowercase slug with dashes"}, "description": S,
            "when_to_use": S, "body": {"type": "string", "description": "Markdown instructions"}},
           ["name", "description", "body"]),
+    _spec("save_project_notes", atomfile.SAVE_NOTES_DESC,
+          {"knowledge": {"type": "array", "items": S, "description": "Short self-contained facts, one line each"},
+           "instructions": {"type": "string", "description": "Markdown rules to follow (only saved if none exist yet)"},
+           "scope": {"type": "string", "enum": ["project", "user"]}}, ["knowledge"]),
     _spec("propose_memory", "Propose saving a durable fact or preference (needs user approval).",
           {"content": S, "title": S, "tags": {"type": "array", "items": S},
            "scope": {"type": "string", "description": "'global' or 'agent:<id>'"}, "pinned": {"type": "boolean"}},
@@ -128,7 +133,7 @@ IMAGE_CAN_CREATE = ("You can create images with generate_image: write a concrete
                     "and if it misses something important call it again once or twice with a refined prompt. "
                     "Tell the user the file path of the final image. If the `model` argument offers named models, "
                     "illustrious and cyberrealistic need tag-style prompts: load the image-tag-prompts skill before using them.")
-ACT_TOOLS = {"run_command", "run_agent", "generate_image"} | _files.WRITE_TOOLS                   # side effects outside the dashboard config
+ACT_TOOLS = {"run_command", "run_agent", "generate_image", "save_project_notes"} | _files.WRITE_TOOLS                   # side effects outside the dashboard config
 APPROVAL_TIMEOUT_S = 600
 MODE_PROMPTS = {
     "manual": ("Mode: MANUAL. The user approves each shell command and each agent run before it executes; a denied "
@@ -519,6 +524,17 @@ class Assistant:
             if not sk["enabled"]:
                 raise Invalid(f"skill '{sk['name']}' is disabled")
             return f"Skill '{sk['name']}':\n{sk['body']}", {}
+        if name == "save_project_notes":
+            scope = str(a.get("scope") or "project")
+            if scope == "project" and not workdir:
+                raise Invalid("this chat has no project folder; attach one (a project) or use scope 'user'")
+            facts = a.get("knowledge") or []
+            if not isinstance(facts, list):
+                raise Invalid("knowledge must be a list of strings")
+            res = atomfile.add_notes(eff.skills_dir.parent, workdir if scope == "project" else None,
+                                     [str(f) for f in facts], str(a.get("instructions") or ""))
+            return json.dumps({"saved_to": str(atomfile.path_for(eff.skills_dir.parent, workdir if scope == "project" else None)),
+                               **res}), {}
         if name == "search_memory":
             return json.dumps([{"id": m["id"], "title": m["title"], "content": m["content"], "scope": m["scope"]}
                                for m in svc.memory.list(q=str(a["query"]), status="active", limit=8)]), {}
@@ -658,6 +674,9 @@ class Assistant:
                     "screenshot or an image they sent, use send_image instead of describing it.")
         from .terminal import project_prompt
         sys += "\n\n" + project_prompt(self.svc.settings.effective(), workdir)
+        ap = atomfile.prompt(self.svc.settings.effective().skills_dir.parent, workdir)
+        if ap:
+            sys += "\n\n" + ap
         if sm and sm["text"]:
             sys += ("\n\nSummary of the earlier part of this conversation (those messages are no longer shown; "
                     "treat it as established context):\n" + sm["text"])
@@ -709,7 +728,7 @@ class Assistant:
                 elif imgs:
                     out.append({"role": "user", "content": f"{m['content']}\n\n{self.svc.uploads.omitted_note(imgs)}".strip()})
                 else:
-                    out.append({"role": "user", "content": m["content"]})
+                    out.append({"role": "user", "content": atomfile.expand(m["content"]) or m["content"]})
         flush_generated()
         return out
 
@@ -864,8 +883,9 @@ class Assistant:
         mode = mode or eff.chat_mode
         if mode not in MODES:
             raise Invalid(f"mode must be one of {', '.join(MODES)}")
-        think = eff.chat_thinking if thinking is None else bool(thinking)
-        effort = effort or eff.chat_effort
+        ov = atomfile.overrides(eff.skills_dir.parent, workdir)      # .atom/atom.json: user, then project
+        think = ov.get("chat_thinking", eff.chat_thinking) if thinking is None else bool(thinking)
+        effort = effort or ov.get("chat_effort") or eff.chat_effort
         conv = svc.conversations.get(conv_id)
         images = svc.uploads.validate(images)
         if svc.uploads.needs_vision(images) and not await svc.llm.vision():

@@ -51,6 +51,8 @@ export const useRun = (id: string) => useQuery({ queryKey: qk.run(id), queryFn: 
 export const useMemories = (f: MemoryFilters) => useQuery({ queryKey: qk.memories(f), queryFn: () => api.memories(f) });
 export const useActions = (status?: string) =>
   useQuery({ queryKey: qk.actions(status), queryFn: () => api.actions(status) });
+export const useAtomFile = (projectId?: string | null) =>
+  useQuery({ queryKey: ["atom-file", projectId ?? null], queryFn: () => api.atomFile(projectId) });
 export const useProjects = () => useQuery({ queryKey: qk.projects, queryFn: api.projects });
 /** Context-window usage of a chat. Lives under the conversation key, so any conversation invalidation refreshes it. */
 export const useContextUsage = (id: string | null, o: { effort?: string; thinking?: boolean } = {}) =>

@@ -7,6 +7,7 @@ import type { SettingField, SettingValue } from "../api/types";
 import { Connectors } from "../components/Connectors";
 import { NotificationsCard } from "../components/NotificationsCard";
 import { McpServers } from "../components/McpServers";
+import { AtomFileCard } from "../components/AtomFileCard";
 import { SystemLoad } from "../components/SystemLoad";
 import { Variables } from "../components/Variables";
 import { Page } from "../components/Page";
@@ -132,6 +133,7 @@ export default function SettingsPage() {
             </div>
           </Card>
         ))}
+        <AtomFileCard />
         <SystemLoad />
         <NotificationsCard />
         <Variables />
