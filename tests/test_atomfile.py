@@ -45,3 +45,17 @@ def test_init_expand_and_api(client, svc, tmp_path):
     cid = client.post("/api/conversations", json={"project_id": pid}).json()["id"]
     # terminal disabled by default -> /init is refused with a hint
     assert client.post(f"/api/conversations/{cid}/messages", json={"content": "/init"}).status_code == 422
+
+
+def test_scratchpad(tmp_path):
+    home, proj = tmp_path / "home", tmp_path / "proj"
+    proj.mkdir()
+    assert "(empty)" in atomfile.prompt(home, proj)
+    atomfile.scratch_write(home, proj, "replace", "goal: X\n- [ ] step 1")
+    atomfile.scratch_write(home, proj, "append", "- found: /a/b")
+    assert (proj / ".atom" / "scratchpad.md").read_text().endswith("- found: /a/b\n")
+    p = atomfile.prompt(home, proj)
+    assert "goal: X" in p and "scratchpad" in p
+    assert atomfile.scratch_write(home, proj, "clear") == ""
+    atomfile.scratch_write(home, None, "append", "user-level")                     # no project -> ~/.atom
+    assert (home / "scratchpad.md").is_file()

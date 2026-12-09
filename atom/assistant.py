@@ -99,6 +99,8 @@ TOOLS = [
           {"knowledge": {"type": "array", "items": S, "description": "Short self-contained facts, one line each"},
            "instructions": {"type": "string", "description": "Markdown rules to follow (only saved if none exist yet)"},
            "scope": {"type": "string", "enum": ["project", "user"]}}, ["knowledge"]),
+    _spec("scratchpad", atomfile.SCRATCH_DESC,
+          {"action": {"type": "string", "enum": ["read", "append", "replace", "clear"]}, "text": S}, ["action"]),
     _spec("propose_memory", "Propose saving a durable fact or preference (needs user approval).",
           {"content": S, "title": S, "tags": {"type": "array", "items": S},
            "scope": {"type": "string", "description": "'global' or 'agent:<id>'"}, "pinned": {"type": "boolean"}},
@@ -524,6 +526,10 @@ class Assistant:
             if not sk["enabled"]:
                 raise Invalid(f"skill '{sk['name']}' is disabled")
             return f"Skill '{sk['name']}':\n{sk['body']}", {}
+        if name == "scratchpad":
+            act = str(a.get("action") or "read")
+            out = atomfile.scratch_write(eff.skills_dir.parent, workdir, act, str(a.get("text") or ""))
+            return (out or "(empty)") if act == "read" else f"scratchpad {act}: ok ({len(out)} chars now)", {}
         if name == "save_project_notes":
             scope = str(a.get("scope") or "project")
             if scope == "project" and not workdir:
