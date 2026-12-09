@@ -164,6 +164,16 @@ async def _generate(s: Settings, prompt: str, size: str = "1024x1024", seed: int
 PROJECT_SUBDIR = "images"
 
 
+def _free(dest: Path) -> Path:
+    """Never overwrite an existing file: name.png -> name-v2.png, name-v3.png ..."""
+    n = 2
+    cand = dest
+    while cand.exists():
+        cand = dest.with_name(f"{dest.stem}-v{n}{dest.suffix}")
+        n += 1
+    return cand
+
+
 def save_to_project(img: GeneratedImage, workdir: str | None, prompt: str, subdir: str | None = None) -> str:
     """When the chat/agent works inside a project folder, move the full-size PNG into <folder>/<subdir> (the `image_dir`
     setting of its .atom file, default images/)
@@ -182,6 +192,7 @@ def save_to_project(img: GeneratedImage, workdir: str | None, prompt: str, subdi
         dest_dir.mkdir(parents=True, exist_ok=True)
         stamp = img.path.name.rsplit(".", 1)[0]                 # YYYYMMDD-HHMMSS-<id>: unique and sortable
         dest = dest_dir / f"{stamp}-{slug}.png"
+        dest = _free(dest)
         shutil.move(str(img.path), dest)
     except OSError as e:
         return f" (could not save into the project folder: {e}; it stays in data/images)"
@@ -198,6 +209,7 @@ def save_to_folder(img: GeneratedImage, folder: str | Path, prompt: str, model: 
     try:
         dest_dir.mkdir(parents=True, exist_ok=True)
         dest = dest_dir / f"{img.path.name.rsplit('.', 1)[0]}-{tag}-{slug}.png"
+        dest = _free(dest)
         shutil.move(str(img.path), dest)
     except OSError as e:
         raise ImageGenError(f"could not save into {dest_dir}: {e}") from e

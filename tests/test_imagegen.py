@@ -127,7 +127,7 @@ async def test_agent_tool_saves_into_project_folder(svc, stub, tmp_path):
     s = svc.settings.base.model_copy(update={"imagegen_enabled": True})
     ctx = ToolContext(session=None, llm=None, settings=s, workdir=str(proj))
     out = await t_generate_image(ctx, {"prompt": "A red fox, in snow!"})
-    saved = list((proj / "generated-images").glob("*.png"))
+    saved = list((proj / "images").glob("*.png"))
     assert len(saved) == 1 and saved[0].name.endswith("-a-red-fox-in-snow.png")
     assert saved[0].read_bytes() == PNG and str(saved[0]) in out.text and "project folder" in out.text
     assert out.images and not (tmp_path / "img1.png").exists()        # moved, not copied
@@ -156,7 +156,7 @@ def test_chat_in_project_saves_there(client, fake, stub, tmp_path):
     events = read_sse(client, "POST", f"/api/conversations/{conv['id']}/messages",
                       {"content": "draw", "workdir": str(proj)})
     res = next(e for e in events if e["type"] == "tool_result")
-    saved = list((proj / "generated-images").glob("*.png"))
+    saved = list((proj / "images").glob("*.png"))
     assert res["ok"] and len(saved) == 1 and str(saved[0]) in res["result"] and "a-lighthouse-at-dusk" in saved[0].name
 
 

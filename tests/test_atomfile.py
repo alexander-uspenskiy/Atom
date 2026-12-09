@@ -118,3 +118,11 @@ def test_image_dir_setting_and_move(tmp_path):
         img = imagegen.GeneratedImage(png, tmp_path / f"{name}.jpg", 1, 8, 8, 0.1)
         imagegen.save_to_project(img, str(proj), "A cat", subdir)
         assert img.path.parent == proj / where and img.path.exists()
+    # same name again: the old file is kept, the new one gets -v2
+    out = []
+    for body in (b"old", b"new"):
+        src = tmp_path / "20261209-000000-abc.png"; src.write_bytes(body)
+        im = imagegen.GeneratedImage(src, tmp_path / "p.jpg", 1, 8, 8, 0.1)
+        imagegen.save_to_project(im, str(proj), "dup", "pics")
+        out.append(im.path)
+    assert out[0].read_bytes() == b"old" and out[1].name.endswith("-dup-v2.png") and out[1].read_bytes() == b"new"
