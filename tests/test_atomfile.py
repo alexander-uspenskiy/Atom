@@ -62,6 +62,8 @@ def test_scratchpad(tmp_path):
 
 
 def test_scratchpad_prompt_is_frozen_per_conversation(svc, tmp_path):
+    from atom.assistant import Assistant
+    svc.assistant = Assistant(svc)
     folder = tmp_path / "w"
     folder.mkdir()
     cid = svc.conversations.create("t")["id"]
