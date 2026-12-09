@@ -12,6 +12,10 @@ import { ContextRing } from "./ContextRing";
 import { AttachButton, AttachmentStrip, imagesFromClipboard, type AttachmentsApi } from "./Attachments";
 import { Switch } from "../ui/Switch";
 
+const SLASH_COMMANDS = [
+  { name: "/init", hint: "Learn this project's folder and save notes to .atom (optional focus after the command)" },
+];
+
 export type ChatEffort = "low" | "medium" | "xhigh";
 export interface ChatPrefs { thinking: boolean; effort: ChatEffort; workdir?: string; mode?: ChatMode }
 
@@ -42,7 +46,27 @@ export function Composer({
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [value]);
   useEffect(() => ta.current?.focus(), [autoFocusKey]);
+  const [slashIdx, setSlashIdx] = useState(0);
+  const [slashDismissed, setSlashDismissed] = useState(false);
+  const slashMatches = /^\/\S*$/.test(value) && !slashDismissed
+    ? SLASH_COMMANDS.filter((c) => c.name.startsWith(value.toLowerCase()) && c.name !== value.toLowerCase())
+    : [];
+  const pickSlash = (name: string) => { onChange(name + " "); setSlashIdx(0); };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (slashMatches.length && !e.nativeEvent.isComposing) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const d = e.key === "ArrowDown" ? 1 : -1;
+        setSlashIdx((i) => (i + d + slashMatches.length) % slashMatches.length);
+        return;
+      }
+      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+        e.preventDefault();
+        pickSlash(slashMatches[Math.min(slashIdx, slashMatches.length - 1)].name);
+        return;
+      }
+      if (e.key === "Escape") { e.preventDefault(); setSlashDismissed(true); return; }
+    }
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       if (!streaming && canSend) onSend();
@@ -50,7 +74,18 @@ export function Composer({
   };
   return (
     <div className="border-t border-line bg-surface p-3">
-      <div className="rounded-lg border border-line bg-bg focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/25" data-testid="composer">
+      <div className="relative rounded-lg border border-line bg-bg focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/25" data-testid="composer">
+        {slashMatches.length > 0 && (
+          <ul role="listbox" aria-label="Commands" className="absolute bottom-full left-0 z-20 mb-1 w-full max-w-md overflow-hidden rounded-lg border border-line bg-surface shadow-lg">
+            {slashMatches.map((c, i) => (
+              <li key={c.name} role="option" aria-selected={i === slashIdx}
+                  className={`cursor-pointer px-3 py-1.5 text-sm ${i === slashIdx ? "bg-accent/15" : ""}`}
+                  onMouseDown={(e) => { e.preventDefault(); pickSlash(c.name); }}>
+                <span className="font-mono">{c.name}</span> <span className="text-xs text-muted">{c.hint}</span>
+              </li>
+            ))}
+          </ul>
+        )}
         <AttachmentStrip api={attachments} />
         <textarea
           ref={ta}
@@ -60,7 +95,7 @@ export function Composer({
           placeholder="Ask Atom anything, or type /init in a project to learn its folder…  (Enter to send, Shift+Enter for newline)"
           value={value}
           disabled={disabled}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => { setSlashDismissed(false); setSlashIdx(0); onChange(e.target.value); }}
           onKeyDown={onKey}
           onPaste={(e) => {
             const files = imagesFromClipboard(e);
