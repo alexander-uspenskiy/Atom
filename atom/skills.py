@@ -1,8 +1,8 @@
 """Skills: reusable procedures stored as <root>/<name>/SKILL.md (YAML frontmatter + markdown body).
 
 Two levels:
-- user skills   live in ~/.atom/skills (override with ATOM_SKILLS_DIR) and are available everywhere;
-- project skills live inside a project folder, in `<folder>/.atom/skills` or `<folder>/.agents/skills`, and are
+- user skills   live in ~/.atom-skills (override with ATOM_SKILLS_DIR) and are available everywhere;
+- project skills live inside a project folder, in `<folder>/.agents/skills` (or a legacy `<folder>/.atom/skills`), and are
   available only when working in that folder (a chat project, or an agent whose working folder it is).
 A project skill with the same name as a user skill wins.
 
@@ -21,7 +21,7 @@ import yaml
 from .stores import Conflict, Invalid, NotFound
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
-PROJECT_SUBDIRS = (".atom/skills", ".agents/skills")     # first one is where new project skills are written
+PROJECT_SUBDIRS = (".agents/skills", ".atom/skills")     # first one is where new project skills are written; .atom/skills is legacy
 KNOWN_KEYS = ("name", "description", "when_to_use", "enabled", "created_by")
 
 

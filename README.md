@@ -118,7 +118,8 @@ web/             dashboard frontend
 evals/           eval tasks, local fixture site, results
 ops/             start scripts
 data/            SQLite db, run traces + screenshots   (gitignored)
-~/.atom/skills/  user-level skills (SKILL.md folders); a project folder adds <folder>/.atom/skills or <folder>/.agents/skills
+~/.atom  JSON file: user-level instructions, notes, scratchpad (a project folder has its own <folder>/.atom)
+~/.atom-skills/  user-level skills (SKILL.md folders); a project folder adds <folder>/.agents/skills
 ```
 
 ## Notes

@@ -8,7 +8,7 @@ import { Card, CardHeader } from "./ui/Card";
 import { useToast } from "./ui/Toast";
 import { errMsg } from "../lib/format";
 
-/** Edit .atom/atom.json: standing instructions and learned notes, for the user or for one project folder. */
+/** Edit the .atom file: standing instructions and learned notes, for the user or for one project folder. */
 export function AtomFileCard() {
   const qc = useQueryClient();
   const toast = useToast();
@@ -25,7 +25,7 @@ export function AtomFileCard() {
   const d = q.data;
   return (
     <Card>
-      <CardHeader title="Instructions & notes (.atom/atom.json)" icon={<FileJson className="h-3.5 w-3.5" />}
+      <CardHeader title="Instructions & notes (.atom file)" icon={<FileJson className="h-3.5 w-3.5" />}
         actions={
           <select value={pid} onChange={(e) => setPid(e.target.value)} className="h-7 rounded-md border border-line bg-bg px-2 text-xs">
             <option value="">User (all chats)</option>

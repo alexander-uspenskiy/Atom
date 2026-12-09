@@ -36,7 +36,7 @@ if { [ -d data/models/lustify-v10-q4 ] || [ -d data/models/lustify-v10-q8 ]; } &
   KREA_PID=$!
 fi
 # Seed the bundled image-prompting skill into the user skills folder (never overwrites an edited copy).
-mkdir -p "$HOME/.atom/skills" && cp -Rn ops/imagegen-sdxl/skills/* "$HOME/.atom/skills/" 2>/dev/null || true
+mkdir -p "$HOME/.atom-skills" && cp -Rn ops/imagegen-sdxl/skills/* "$HOME/.atom-skills/" 2>/dev/null || true
 
 if [ ! -d web/dist ]; then
   echo "frontend not built: run 'cd web && pnpm install && pnpm build' (API still works)"

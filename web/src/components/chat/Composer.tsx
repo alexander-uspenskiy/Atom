@@ -147,7 +147,7 @@ export function Composer({
         <FolderPicker value={prefs.workdir ?? ""} onChange={(workdir) => onPrefs({ ...prefs, workdir })} />
       </Dialog>
       <Dialog open={skillsOpen} onClose={() => setSkillsOpen(false)} title={`Skills (${skillCount ?? 0})`}>
-        <p className="mb-2 text-xs text-muted">Reusable procedures the assistant and web agents can load on demand. User skills live in ~/.atom/skills; project skills in the project folder's .atom/skills or .agents/skills.</p>
+        <p className="mb-2 text-xs text-muted">Reusable procedures the assistant and web agents can load on demand. User skills live in ~/.atom-skills; project skills in the project folder's .agents/skills.</p>
         <SkillList skills={skills.data ?? []} />
       </Dialog>
       <Dialog open={toolsOpen} onClose={() => setToolsOpen(false)} title={`Tools (${total ?? 0})`}>

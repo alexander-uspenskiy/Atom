@@ -184,7 +184,7 @@ class VariableIn(BaseModel):
     domains: list[str] = []
 
 
-VERSION = "0.29.1"
+VERSION = "0.30.0"
 DIST = ROOT / "web" / "dist"
 
 
@@ -936,7 +936,7 @@ def create_app(services: Services | None = None, *, start_scheduler: bool = True
     async def create_conversation(request: Request, body: dict = Body(default={})):
         return svc_of(request).conversations.create(body.get("title"), body.get("project_id"))
 
-    # ------------------------------------------------------------------ .atom/atom.json (user + project level)
+    # ------------------------------------------------------------------ .atom file (user + project level)
     @app.get("/api/atom")
     async def get_atom(request: Request, project_id: str | None = None):
         svc = svc_of(request)

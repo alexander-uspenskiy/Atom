@@ -90,7 +90,7 @@ export default function SkillsPage() {
   const canSave = !!draft.name && !nameErr && !duplicate && !!draft.body.trim() && (isNew || dirty);
 
   return (
-    <Page title="Skills" subtitle="Reusable procedures stored as SKILL.md files: yours in ~/.atom/skills, a project's in its .atom/skills or .agents/skills" actions={<><select className="input w-48" aria-label="Project" value={projectId} onChange={(e) => { setProjectId(e.target.value); setSel(null); setNewScope("user"); }}><option value="">User skills only</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select><Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setSel("new")}>New skill</Button></>} fill>
+    <Page title="Skills" subtitle="Reusable procedures stored as SKILL.md files: yours in ~/.atom-skills, a project's in its .agents/skills" actions={<><select className="input w-48" aria-label="Project" value={projectId} onChange={(e) => { setProjectId(e.target.value); setSel(null); setNewScope("user"); }}><option value="">User skills only</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select><Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setSel("new")}>New skill</Button></>} fill>
       <div className="flex h-full">
         <aside className="w-60 shrink-0 overflow-y-auto border-r border-line bg-surface p-1.5" aria-label="Skills">
           {q.isLoading && <Loading />}

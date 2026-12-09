@@ -118,7 +118,7 @@ class Settings(BaseSettings):
     server_host: str = "127.0.0.1"
     server_port: int = 8787
     data_dir: Path = ROOT / "data"
-    skills_dir: Path = Path.home() / ".atom" / "skills"     # user-level skills; projects add <folder>/.atom/skills
+    skills_dir: Path = Path.home() / ".atom-skills"          # user-level skills; projects add <folder>/.agents/skills (~/.atom is the JSON file)
 
     @property
     def db_path(self) -> Path:

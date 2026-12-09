@@ -569,9 +569,9 @@ def test_user_and_project_skills(client, tmp_path):
     assert [s["name"] for s in client.get("/api/skills").json()] == ["greet"]
     got = {s["name"]: s for s in client.get(f"/api/skills?project_id={proj['id']}").json()}
     assert got["deploy"]["scope"] == "project" and got["greet"]["scope"] == "user"
-    # create at project level -> <folder>/.atom/skills
+    # create at project level -> <folder>/.agents/skills
     r = client.post(f"/api/skills?project_id={proj['id']}", json={"name": "lint", "description": "d", "body": "b", "scope": "project"})
-    assert r.status_code == 201 and (folder / ".atom" / "skills" / "lint" / "SKILL.md").is_file()
+    assert r.status_code == 201 and (folder / ".agents" / "skills" / "lint" / "SKILL.md").is_file()
     assert client.post("/api/skills", json={"name": "x", "description": "d", "body": "b", "scope": "project"}).status_code == 422
     # editing an external skill keeps its extra frontmatter
     client.put(f"/api/skills/deploy?project_id={proj['id']}", json={"body": "run make ship"})

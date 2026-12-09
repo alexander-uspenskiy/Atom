@@ -1,4 +1,4 @@
-"""`.atom/atom.json` at user and project level, and the /init command."""
+"""The `.atom` JSON file at user and project level, and the /init command."""
 from __future__ import annotations
 
 from atom import atomfile
@@ -9,7 +9,7 @@ def test_roundtrip_and_whitelist(tmp_path):
     proj.mkdir()
     atomfile.save(home, None, {"instructions": "Be brief.", "settings": {"chat_effort": "medium"}})
     atomfile.save(home, proj, {"instructions": "Use pytest.", "settings": {"chat_thinking": True}})
-    assert (proj / ".atom" / "atom.json").is_file() and (home / "atom.json").is_file()
+    assert (proj / ".atom").is_file() and (home / ".atom").is_file()
     assert atomfile.overrides(home, proj) == {"chat_effort": "medium", "chat_thinking": True}
     p = atomfile.prompt(home, proj)
     assert "Be brief." in p and "Use pytest." in p
@@ -26,7 +26,7 @@ def test_notes_merge_and_broken_file(tmp_path):
     r = atomfile.add_notes(home, proj, ["run: pytest -q", "Run: PYTEST -q", "uses fastapi"], "from CLAUDE.md")
     assert r["added_facts"] == 2 and r["instructions_kept_existing"]
     assert atomfile.load(home, proj)["instructions"] == "mine"
-    (proj / ".atom" / "atom.json").write_text("{ not json")
+    (proj / ".atom").write_text("{ not json")
     assert atomfile.load(home, proj)["knowledge"] == []           # broken file never breaks chat
 
 
@@ -53,12 +53,12 @@ def test_scratchpad(tmp_path):
     assert "(empty)" in atomfile.prompt(home, proj)
     atomfile.scratch_write(home, proj, "replace", "goal: X\n- [ ] step 1")
     atomfile.scratch_write(home, proj, "append", "- found: /a/b")
-    assert (proj / ".atom" / "scratchpad.md").read_text().endswith("- found: /a/b\n")
+    assert atomfile.load(home, proj)["scratchpad"].endswith("- found: /a/b")
     p = atomfile.prompt(home, proj)
     assert "goal: X" in p and "scratchpad" in p
     assert atomfile.scratch_write(home, proj, "clear") == ""
     atomfile.scratch_write(home, None, "append", "user-level")                     # no project -> ~/.atom
-    assert (home / "scratchpad.md").is_file()
+    assert "user-level" in atomfile.load(home, None)["scratchpad"]
 
 
 def test_scratchpad_prompt_is_frozen_per_conversation(svc, tmp_path):
@@ -73,3 +73,29 @@ def test_scratchpad_prompt_is_frozen_per_conversation(svc, tmp_path):
     atomfile.scratch_write(home, str(folder), "replace", "v2")
     sys2 = svc.assistant._history(cid, False, str(folder))[0]["content"]
     assert "v1" in sys1 and sys1 == sys2                      # same prefix -> prompt cache stays valid
+
+
+def test_scratch_keeps_instructions_and_migration(tmp_path):
+    home = tmp_path / "h"
+    old = home / ".atom"
+    (old / "skills" / "s1").mkdir(parents=True)
+    (old / "skills" / "s1" / "SKILL.md").write_text("x")
+    (old / "atom.db").write_text("")
+    (old / "atom.json").write_text('{"instructions": "keep me"}')
+    atomfile.migrate_legacy(home / ".atom-skills")
+    assert old.is_file() and (home / ".atom-skills" / "s1" / "SKILL.md").is_file()
+    assert atomfile.load(home, None)["instructions"] == "keep me"
+    atomfile.scratch_write(home, None, "replace", "pad")
+    assert atomfile.load(home, None)["instructions"] == "keep me" and atomfile.scratch_read(home, None) == "pad"
+    atomfile.migrate_legacy(home / ".atom-skills")                 # idempotent once it is a file
+
+
+def test_migration_keeps_unknown_content(tmp_path):
+    home = tmp_path / "h"
+    old = home / ".atom"
+    old.mkdir(parents=True)
+    (old / "other.txt").write_text("keep")
+    atomfile.migrate_legacy(home / ".atom-skills")
+    assert old.is_dir() and (old / "other.txt").exists()
+    atomfile.save(home, None, {"instructions": "i"})               # falls back to .atom/atom.json
+    assert (old / "atom.json").is_file()

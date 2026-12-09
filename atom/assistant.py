@@ -899,7 +899,7 @@ class Assistant:
         mode = mode or eff.chat_mode
         if mode not in MODES:
             raise Invalid(f"mode must be one of {', '.join(MODES)}")
-        ov = atomfile.overrides(eff.skills_dir.parent, workdir)      # .atom/atom.json: user, then project
+        ov = atomfile.overrides(eff.skills_dir.parent, workdir)      # .atom file: user, then project
         think = ov.get("chat_thinking", eff.chat_thinking) if thinking is None else bool(thinking)
         effort = effort or ov.get("chat_effort") or eff.chat_effort
         conv = svc.conversations.get(conv_id)

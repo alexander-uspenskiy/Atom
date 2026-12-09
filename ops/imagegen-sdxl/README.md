@@ -58,10 +58,10 @@ long tag lists are not truncated.
 
 Cyberrealistic and Illustrious need comma-separated booru tags. The skill [image-tag-prompts](skills/image-tag-prompts/SKILL.md)
 tells the assistant and agents how to write them (order, rating and source tags, sizes, the retry loop). `ops/start.sh`
-copies it into `~/.atom/skills` without overwriting an edited copy; to install it by hand:
+copies it into `~/.atom-skills` without overwriting an edited copy; to install it by hand:
 
 ```bash
-mkdir -p ~/.atom/skills && cp -Rn skills/* ~/.atom/skills/
+mkdir -p ~/.atom-skills && cp -Rn skills/* ~/.atom-skills/
 ```
 
 Env: `IMAGEGEN_SDXL_DIR`, `IMAGEGEN_SDXL_REGISTRY`, `IMAGEGEN_SDXL_OUT`, `IMAGEGEN_SDXL_IDLE_S`, `IMAGEGEN_SDXL_HOST`,
