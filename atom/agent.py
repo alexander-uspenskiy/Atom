@@ -69,6 +69,7 @@ class RunConfig:
     temperature: float | None = None
     profile: Path | None = None
     model: str | None = None        # model profile for this agent (None = the active one)
+    real_chrome: bool = False       # drive installed Google Chrome (headed) instead of headless Chromium
     workdir: str | None = None      # terminal working folder (agent setting; falls back to the global one)
     tool_names: list[str] | None = None
     skill_names: list[str] = field(default_factory=list)
@@ -200,7 +201,7 @@ class Agent:
                 server_vision = False
         vision = s.agent_vision and server_vision
         tools = self._tools_for(cfg, vision)
-        session = BrowserSession(s, policy, run_dir=run_dir, profile=cfg.profile, load_images="look" in tools)
+        session = BrowserSession(s, policy, run_dir=run_dir, profile=cfg.profile, real_chrome=cfg.real_chrome, load_images="look" in tools)
         vs = self.variables.snapshot() if self.variables is not None else None
         schemas = [t.schema() for t in tools.values()]
         scopes, write_scope = self._scopes(cfg)

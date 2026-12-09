@@ -42,7 +42,7 @@ class AgentStore:
                 "allowed_domains": jload(r["allowed_domains"], []), "allow_private": bool(r["allow_private"]),
                 "tools": jload(r["tools"], None), "skills": jload(r["skills"], []), "memory_scope": r["memory_scope"],
                 "thinking": r["thinking"], "effort": r["effort"], "max_steps": r["max_steps"],
-                "temperature": r["temperature"], "profile": r["profile"], "workdir": r["workdir"], "model": r["model"], "is_default": bool(r["is_default"]),
+                "temperature": r["temperature"], "profile": r["profile"], "workdir": r["workdir"], "model": r["model"], "real_chrome": bool(r["real_chrome"]), "is_default": bool(r["is_default"]),
                 "created_at": r["created_at"], "updated_at": r["updated_at"]}
 
     def _clean(self, d: dict, partial: bool = False) -> dict:
@@ -72,6 +72,8 @@ class AgentStore:
             out["allowed_domains"] = jdump(doms)
         if "allow_private" in d:
             out["allow_private"] = int(bool(d["allow_private"]))
+        if "real_chrome" in d:
+            out["real_chrome"] = int(bool(d["real_chrome"]))
         if "tools" in d:
             tools = d["tools"]
             if tools is not None:
@@ -160,7 +162,7 @@ class AgentStore:
         row = {"id": aid, "description": "", "instructions": "", "start_url": None, "allowed_domains": "[]",
                "allow_private": 0, "tools": None, "skills": "[]", "memory_scope": "agent", "thinking": "inherit",
                "effort": "inherit", "max_steps": None, "temperature": None, "profile": None, "workdir": None, "model": None,
-               "is_default": int(is_default), "created_at": t, "updated_at": t, **c}
+               "real_chrome": 0, "is_default": int(is_default), "created_at": t, "updated_at": t, **c}
         cols = ",".join(row)
         self.db.execute(f"INSERT INTO agents ({cols}) VALUES ({','.join('?' * len(row))})", list(row.values()))
         return self.get(aid)

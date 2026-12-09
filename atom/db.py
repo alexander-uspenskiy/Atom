@@ -148,6 +148,8 @@ class Database:
             self.conn.execute("ALTER TABLE agents ADD COLUMN workdir TEXT")
         if "model" not in cols:
             self.conn.execute("ALTER TABLE agents ADD COLUMN model TEXT")
+        if "real_chrome" not in cols:
+            self.conn.execute("ALTER TABLE agents ADD COLUMN real_chrome INTEGER DEFAULT 0")
         if "state" not in cols:
             self.conn.execute("ALTER TABLE agents ADD COLUMN state TEXT")
             self.conn.execute("ALTER TABLE agents ADD COLUMN state_updated_at REAL")

@@ -46,7 +46,7 @@ export function OptionalNumber({
 
 const blank: AgentInput = {
   name: "", description: "", instructions: "", start_url: null, allowed_domains: [], allow_private: false,
-  tools: null, skills: [], memory_scope: "agent", thinking: "inherit", effort: "inherit", max_steps: null, temperature: null, profile: null, workdir: null, model: null,
+  tools: null, skills: [], memory_scope: "agent", thinking: "inherit", effort: "inherit", max_steps: null, temperature: null, profile: null, workdir: null, real_chrome: false, model: null,
 };
 
 /** The agent's private run-to-run note (set by its set_state tool). Saved independently of the main form. */
@@ -143,6 +143,9 @@ export function AgentForm({ open, onClose, agent }: { open: boolean; onClose: ()
         </Field>
         <label className="flex items-center gap-2 text-sm">
           <Switch checked={!!f.allow_private} onChange={(v) => set("allow_private", v)} label="Allow private network addresses" /> Allow private / local network addresses
+        </label>
+        <label className="flex items-center gap-2 text-sm" title="Opens a visible Google Chrome window (own profile, not yours). Use for sites that block headless browsers.">
+          <Switch checked={!!f.real_chrome} onChange={(v) => set("real_chrome", v)} label="Use real Google Chrome" /> Use real Google Chrome (visible window; for sites that block the headless browser)
         </label>
 
         <div className="grid gap-3 md:grid-cols-2">

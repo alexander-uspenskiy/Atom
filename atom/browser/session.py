@@ -83,11 +83,12 @@ CHROME_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36
 
 class BrowserSession:
     def __init__(self, settings: Settings, policy: Policy | None = None, run_dir: Path | None = None,
-                 profile: Path | None = None, load_images: bool = False):
+                 profile: Path | None = None, load_images: bool = False, real_chrome: bool = False):
         self.s = settings
         self.load_images = load_images      # let page images load (needed for useful screenshots)
         self.policy = policy or Policy()
         self.run_dir = run_dir
+        self.real_chrome = real_chrome
         self.profile = profile
         self._pw: Playwright | None = None
         self._browser = None
@@ -103,7 +104,14 @@ class BrowserSession:
     async def start(self) -> None:
         self._pw = await async_playwright().start()
         viewport = {"width": 1280, "height": 900}
-        if self.profile:
+        if self.real_chrome:
+            # Installed Google Chrome, headed: sites that reject headless Chromium (e.g. dhl.com) accept it. A
+            # dedicated profile (never the user's everyday one) keeps logins between runs.
+            prof = self.profile or (self.s.data_dir / "chrome-profile")
+            prof.mkdir(parents=True, exist_ok=True)
+            self.ctx = await self._pw.chromium.launch_persistent_context(
+                str(prof), channel="chrome", headless=False, viewport=viewport, accept_downloads=False)
+        elif self.profile:
             self.profile.mkdir(parents=True, exist_ok=True)
             self.ctx = await self._pw.chromium.launch_persistent_context(
                 str(self.profile), headless=self.s.headless, viewport=viewport, accept_downloads=False,
