@@ -292,6 +292,7 @@ class Assistant:
     def __init__(self, svc):
         self.svc = svc
         self._pending: dict[str, asyncio.Future] = {}        # tool_call id -> user's approve/deny decision
+        self._scratch_snap: dict[str, tuple[tuple, str]] = {}      # conversation id -> (key, scratchpad text in its prompt)
         self.live: dict[str, _LiveTurn] = {}                 # conversation id -> turn in flight (survives page reloads)
         self.closing = False                                 # server is shutting down: cancelled turns are "interrupted", not "stopped"
 
@@ -680,7 +681,16 @@ class Assistant:
                     "screenshot or an image they sent, use send_image instead of describing it.")
         from .terminal import project_prompt
         sys += "\n\n" + project_prompt(self.svc.settings.effective(), workdir)
-        ap = atomfile.prompt(self.svc.settings.effective().skills_dir.parent, workdir)
+        home = self.svc.settings.effective().skills_dir.parent
+        # The scratchpad text in the system prompt is frozen per conversation (refreshed when the history is summarised):
+        # the model sees its own writes in the tool calls, and an edit must not change the prompt prefix every step,
+        # which would force the local model to re-read the whole prompt.
+        snap_key = (workdir, sm["upto_seq"] if sm else 0)
+        hit = self._scratch_snap.get(conv_id)
+        if not hit or hit[0] != snap_key:
+            hit = (snap_key, atomfile.scratch_read(home, workdir))
+            self._scratch_snap[conv_id] = hit
+        ap = atomfile.prompt(home, workdir, hit[1])
         if ap:
             sys += "\n\n" + ap
         if sm and sm["text"]:

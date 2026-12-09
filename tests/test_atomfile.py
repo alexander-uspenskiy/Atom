@@ -59,3 +59,15 @@ def test_scratchpad(tmp_path):
     assert atomfile.scratch_write(home, proj, "clear") == ""
     atomfile.scratch_write(home, None, "append", "user-level")                     # no project -> ~/.atom
     assert (home / "scratchpad.md").is_file()
+
+
+def test_scratchpad_prompt_is_frozen_per_conversation(svc, tmp_path):
+    folder = tmp_path / "w"
+    folder.mkdir()
+    cid = svc.conversations.create("t")["id"]
+    home = svc.settings.effective().skills_dir.parent
+    atomfile.scratch_write(home, str(folder), "replace", "v1")
+    sys1 = svc.assistant._history(cid, False, str(folder))[0]["content"]
+    atomfile.scratch_write(home, str(folder), "replace", "v2")
+    sys2 = svc.assistant._history(cid, False, str(folder))[0]["content"]
+    assert "v1" in sys1 and sys1 == sys2                      # same prefix -> prompt cache stays valid
