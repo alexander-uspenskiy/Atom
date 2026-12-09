@@ -18,6 +18,7 @@ import httpx
 from .browser.reader import CHARS_PER_TOKEN
 from .browser.session import ActionError, BrowserSession
 from .config import Settings
+from . import atomfile
 from . import files as _files
 from . import imagegen as _imagegen
 from .llm import LLM
@@ -423,7 +424,9 @@ async def t_generate_image(ctx: ToolContext, a: dict) -> ToolOutput:
         raise ActionError(f"Image generation failed: {e}") from e
     ctx.counters["images"] = ctx.counters.get("images", 0) + 1
     left = cap - ctx.counters["images"]
-    note = imagegen.save_to_project(img, ctx.workdir, str(a["prompt"]))
+    note = imagegen.save_to_project(
+        img, ctx.workdir, str(a["prompt"]),
+        atomfile.overrides(ctx.settings.skills_dir.parent, ctx.workdir).get("image_dir") if ctx.workdir else None)
     return ToolOutput(f"Generated {img.width}x{img.height} image (seed {img.seed}, {img.seconds:.0f}s) saved at "
                       f"{img.path}{note}. The image follows in the next message: check it against the request. If it does "
                       f"not match, call generate_image again with a refined prompt ({left} left), otherwise continue.",

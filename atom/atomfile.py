@@ -42,7 +42,16 @@ MAX_INSTRUCTIONS = 8000
 MAX_KNOWLEDGE = 40
 MAX_FACT = 400
 MAX_SCRATCH = 40_000          # stored cap; the prompt only carries the newest SCRATCH_IN_PROMPT characters
+def _rel_dir(v: Any) -> bool:
+    """A folder inside the project: relative, no `..`, no hidden/VCS parts (so it cannot escape or hit .atom/.git)."""
+    if not isinstance(v, str) or not v.strip() or len(v) > 100 or v.startswith(("/", "~")) or "\\" in v:
+        return False
+    parts = [x for x in v.strip().split("/") if x]
+    return bool(parts) and all(x not in (".", "..") and not x.startswith(".") for x in parts)
+
+
 SETTINGS_ALLOWED: dict[str, Any] = {          # key -> validator
+    "image_dir": _rel_dir,                    # project folder (relative) that generated images are moved into
     "chat_thinking": lambda v: isinstance(v, bool),
     "chat_effort": lambda v: v in ("low", "medium", "xhigh"),
     "terminal_timeout_s": lambda v: isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 300,

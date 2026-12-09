@@ -99,3 +99,22 @@ def test_migration_keeps_unknown_content(tmp_path):
     assert old.is_dir() and (old / "other.txt").exists()
     atomfile.save(home, None, {"instructions": "i"})               # falls back to .atom/atom.json
     assert (old / "atom.json").is_file()
+
+
+def test_image_dir_setting_and_move(tmp_path):
+    import pytest
+    from atom import imagegen
+    from atom.stores import Invalid
+    home, proj = tmp_path / "home", tmp_path / "proj"
+    home.mkdir(); proj.mkdir()
+    for bad in ("/etc", "../x", "a/../b", ".git", "~/x", ""):
+        with pytest.raises(Invalid):
+            atomfile.save(home, proj, {"settings": {"image_dir": bad}})
+    atomfile.save(home, proj, {"settings": {"image_dir": "images"}})
+    sub = atomfile.overrides(home, proj).get("image_dir")
+    assert sub == "images"
+    for name, subdir, where in (("a", sub, "images"), ("b", None, "images"), ("c", "../out", "images")):
+        png = tmp_path / f"{name}.png"; png.write_bytes(b"x")
+        img = imagegen.GeneratedImage(png, tmp_path / f"{name}.jpg", 1, 8, 8, 0.1)
+        imagegen.save_to_project(img, str(proj), "A cat", subdir)
+        assert img.path.parent == proj / where and img.path.exists()

@@ -578,7 +578,9 @@ class Assistant:
             except imagegen.ImageGenError as e:
                 raise Invalid(f"image generation failed: {e}") from e
             up = await asyncio.to_thread(svc.uploads.save, img.preview_path.read_bytes(), img.path.name)
-            note = imagegen.save_to_project(img, workdir, str(a["prompt"]))
+            note = imagegen.save_to_project(
+                img, workdir, str(a["prompt"]),
+                atomfile.overrides(eff.skills_dir.parent, workdir).get("image_dir") if workdir else None)
             if can_send_images:
                 await events.put({"type": "image", "path": str(img.path), "caption": str(a["prompt"])[:1000]})
             return (f"Generated {img.width}x{img.height} image (seed {img.seed}, {img.seconds:.0f}s). "

@@ -161,11 +161,12 @@ async def _generate(s: Settings, prompt: str, size: str = "1024x1024", seed: int
     return img
 
 
-PROJECT_SUBDIR = "generated-images"
+PROJECT_SUBDIR = "images"
 
 
-def save_to_project(img: GeneratedImage, workdir: str | None, prompt: str) -> str:
-    """When the chat/agent works inside a project folder, move the full-size PNG into <folder>/generated-images/
+def save_to_project(img: GeneratedImage, workdir: str | None, prompt: str, subdir: str | None = None) -> str:
+    """When the chat/agent works inside a project folder, move the full-size PNG into <folder>/<subdir> (the `image_dir`
+    setting of its .atom file, default images/)
     (the small preview stays in data/images). Updates img.path. Returns a note for the model ('' if nothing moved).
     No folder set (the generic scratch folder is not a project) -> the image stays in data/images."""
     if not workdir:
@@ -174,9 +175,11 @@ def save_to_project(img: GeneratedImage, workdir: str | None, prompt: str) -> st
     if not folder.is_dir():
         return f" (project folder {folder} not found, so it stays in data/images)"
     slug = re.sub(r"[^a-z0-9]+", "-", prompt.lower()).strip("-")[:40].strip("-") or "image"
-    dest_dir = folder / PROJECT_SUBDIR
+    dest_dir = (folder / subdir).resolve() if subdir else folder / PROJECT_SUBDIR
+    if subdir and not dest_dir.is_relative_to(folder.resolve()):
+        dest_dir = folder / PROJECT_SUBDIR                     # never leave the project (symlink tricks)
     try:
-        dest_dir.mkdir(exist_ok=True)
+        dest_dir.mkdir(parents=True, exist_ok=True)
         stamp = img.path.name.rsplit(".", 1)[0]                 # YYYYMMDD-HHMMSS-<id>: unique and sortable
         dest = dest_dir / f"{stamp}-{slug}.png"
         shutil.move(str(img.path), dest)
