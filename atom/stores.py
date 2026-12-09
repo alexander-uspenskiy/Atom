@@ -8,6 +8,7 @@ from typing import Any
 
 from .config import LLM_PROFILES
 from .db import Database, jdump, jload, new_id, now
+from .fileindex import record_paths
 
 
 class NotFound(KeyError):
@@ -667,6 +668,7 @@ class ConversationStore:
             (mid, cid, seq, role, content, reasoning, None if tool_calls is None else jdump(tool_calls), tool_call_id,
              action_id, run_id, None if stats is None else jdump(stats), jdump(images) if images else None, t))
         self.db.execute("UPDATE conversations SET updated_at=? WHERE id=?", (t, cid))
+        record_paths(self.db, content)
         return self._msg(self.db.one("SELECT * FROM messages WHERE id=?", (mid,)))
 
 

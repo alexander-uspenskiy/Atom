@@ -89,6 +89,10 @@ CREATE TABLE IF NOT EXISTS variables (
   name TEXT PRIMARY KEY, value TEXT NOT NULL, secret INTEGER DEFAULT 0, description TEXT DEFAULT '',
   domains TEXT DEFAULT '[]', created_at REAL, updated_at REAL
 );
+CREATE TABLE IF NOT EXISTS file_index (
+  path TEXT PRIMARY KEY, size INTEGER NOT NULL, sha TEXT NOT NULL, seen_at REAL
+);
+CREATE INDEX IF NOT EXISTS file_index_sha ON file_index(sha);
 """
 
 

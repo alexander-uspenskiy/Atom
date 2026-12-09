@@ -13,7 +13,7 @@ from typing import Any, AsyncIterator
 from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 
-from .. import atomfile, imagegen
+from .. import atomfile, fileindex, imagegen
 from .. import stats as stats_mod
 from .. import sysmon
 from ..assistant import Assistant
@@ -184,7 +184,7 @@ class VariableIn(BaseModel):
     domains: list[str] = []
 
 
-VERSION = "0.30.1"
+VERSION = "0.31.0"
 DIST = ROOT / "web" / "dist"
 
 
@@ -874,19 +874,31 @@ def create_app(services: Services | None = None, *, start_scheduler: bool = True
                      ".csv": "text/plain; charset=utf-8", ".log": "text/plain; charset=utf-8"}
 
     @app.get("/api/local-file")
-    async def local_file(request: Request, path: str = Query(...)):
-        """Serve a file named in chat for preview. Only previewable types, and only inside a project folder or data/."""
+    async def local_file(request: Request, path: str = Query(...), base: str = Query("")):
+        """Serve a file named in chat for preview. Only previewable types, and only inside a project folder or data/.
+        A relative `path` is taken from the project folder `base`; a file that was moved or renamed since it was shown
+        in chat is found again by its remembered size and hash."""
         svc = svc_of(request)
         try:
-            p = Path(path).expanduser().resolve()           # resolve() follows symlinks, so links cannot escape
+            p = Path(path).expanduser()
+            if not p.is_absolute():
+                if not base:
+                    raise NotFound("file not found, or not previewable")
+                p = Path(base).expanduser() / p
+            p = p.resolve()                                  # resolve() follows symlinks, so links cannot escape
         except (OSError, RuntimeError):
             raise NotFound("file not found") from None
         eff = svc.settings.effective()
         roots = [eff.data_dir.resolve(), Path(eff.imagelab_output_dir).expanduser().resolve()]
         roots += [Path(pr["folder"]).resolve() for pr in svc.projects.list() if pr["folder"]]
         ctype = PREVIEW_TYPES.get(p.suffix.lower())
-        if not p.is_absolute() or ctype is None or not p.is_file() or not any(p.is_relative_to(r) for r in roots):
+        if ctype is None or not any(p.is_relative_to(r) for r in roots):
             raise NotFound("file not found, or not previewable")
+        if not p.is_file():
+            moved = await asyncio.to_thread(fileindex.find_moved, svc.db, p, roots)
+            if moved is None:
+                raise NotFound("file not found: it may have been moved, renamed or deleted")
+            p = moved
         return FileResponse(p, media_type=ctype, content_disposition_type="inline",
                             headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache"})
 

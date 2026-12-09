@@ -18,6 +18,7 @@ import { useToast } from "../components/ui/Toast";
 import { AssistantView, type AsstView } from "../components/chat/AssistantView";
 import { Composer, type ChatEffort, type ChatPrefs } from "../components/chat/Composer";
 import { MessageActions } from "../components/chat/MessageActions";
+import { MarkdownBase } from "../components/ui/Markdown";
 import { ProjectDialog } from "../components/chat/ProjectDialog";
 import { DropOverlay, ImageGrid, useAttachments, useDropImages } from "../components/chat/Attachments";
 
@@ -347,6 +348,7 @@ export default function ChatPage() {
   const loose = list.filter((c) => !c.project_id || !projects.some((p) => p.id === c.project_id));
 
   return (
+    <MarkdownBase.Provider value={activeProject?.folder ?? ""}>
     <Page
       title="Chat"
       subtitle="Talk to the model — it can propose schedules, agents, skills and memories, and start web-agent runs."
@@ -494,6 +496,7 @@ export default function ChatPage() {
         message="The conversation and its messages will be permanently removed."
       />
     </Page>
+    </MarkdownBase.Provider>
   );
 }
 

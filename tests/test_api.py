@@ -723,6 +723,27 @@ def test_local_file_preview_is_limited_to_project_folders(client, tmp_path_facto
     assert get(folder / ".." / "outside.png").status_code == 404         # traversal
 
 
+def test_local_file_survives_move_and_resolves_relative(client, svc, tmp_path_factory):
+    folder = tmp_path_factory.mktemp("movedproj") / "proj"
+    (folder / "generated-images").mkdir(parents=True)
+    img = folder / "generated-images" / "a.png"
+    img.write_bytes(b"\x89PNG unique-bytes")
+    client.post("/api/projects", json={"name": "M", "folder": str(folder)})
+    cid = client.post("/api/conversations", json={}).json()["id"]
+    svc.conversations.append(cid, "assistant", f"made {img}")                  # the path is shown in chat -> indexed
+    (folder / "images").mkdir()
+    new = folder / "images" / "scene-01.png"
+    img.rename(new)                                                            # model moves + renames it
+    r = client.get("/api/local-file", params={"path": str(img)})
+    assert r.status_code == 200 and r.content == b"\x89PNG unique-bytes"
+    rel = client.get("/api/local-file", params={"path": "images/scene-01.png", "base": str(folder)})
+    assert rel.status_code == 200
+    assert client.get("/api/local-file", params={"path": "images/scene-01.png"}).status_code == 404   # no base
+    assert client.get("/api/local-file", params={"path": "../../x.png", "base": str(folder)}).status_code == 404
+    new.unlink()
+    assert client.get("/api/local-file", params={"path": str(img)}).status_code == 404               # really gone
+
+
 def test_stop_adopts_external_server(client, svc, monkeypatch):
     killed = []
     monkeypatch.setattr(svc.models, "external_pid", lambda p: 4242 if p == "qwen" else None)
