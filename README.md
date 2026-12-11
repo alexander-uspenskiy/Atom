@@ -46,6 +46,8 @@ open http://127.0.0.1:8787        # the dashboard
 
 Pieces separately: `ops/llama-server.sh [qwen|arete|uncensored]` (3 slots: agent / extraction+thinking / chat) and `uv run python -m atom serve`.
 
+To have the model server start at login and restart if it dies (so Telegram, schedules and chat survive a reboot), install it as a launchd agent: `ops/llm-service.sh install qwen4u`. See [docs/LLM_SERVICE.md](docs/LLM_SERVICE.md).
+
 ## Use
 
 - **Dashboard** (`web/`, React): Overview, Chat, Agents, Schedules, Runs (live view), Memory, Skills, Stats, Settings, Approvals.
