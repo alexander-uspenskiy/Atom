@@ -47,3 +47,24 @@ ops/llm-service.sh install qwen4u
   `launchctl print-disabled gui/$(id -u) | grep llm` shows what is disabled.
 - **The Atom backend and image services** run as their own launchd jobs (`local.atom.serve`, `local.atom.image-*`).
   Restart the backend with `launchctl kickstart -k gui/$(id -u)/local.atom.serve`.
+
+## Context window comes from the model card
+
+How many tokens a slot can hold is a property of the model and of the machine's memory, not a constant, so it lives in
+a **model card** (`modelcards/<profile>.json`, built by `atom/modelcard.py`) instead of in the launcher:
+
+- On every start `ops/llama-server.sh` runs `atom models <profile> --shell` and uses the card's `ctx_total`, `slots`
+  and `kv_type` for `-c`, `-np` and `--cache-type-k/v`. A missing card is created from the GGUF header (trained
+  context, full-attention layers, KV heads, file size) with the largest total context that fits RAM minus 12 GiB of
+  headroom, capped at 512k and at the trained context per slot. A card is rebuilt automatically when the model file
+  changes, and left alone otherwise, so you can edit `slots`, `kv_type` or `ctx_total` in the JSON (keep
+  `ctx_total = ctx_per_slot x slots`). If the card cannot be made the old defaults apply (98304 total, 3 slots).
+- Env overrides for one run: `ATOM_CTX_TOTAL`, `ATOM_SLOTS`, `ATOM_KV_TYPE`.
+- Atom compares the running server with the card on every status poll. `GET /api/llm/context` (and `llm.context` in
+  `/api/status`) report `ok` or `mismatch`, and a mismatch is logged. `POST /api/models/<profile>/restart` applies a
+  changed card (launchd brings the server back with the new sizes). The first start after this change was 32768 per slot;
+  Qwen4 now runs 3 x 172,032 with q8_0 KV (about 6 GiB more wired memory than before, no swap).
+- `uv run python -m atom models <profile>` prints the card without writing it; `--write` saves it with other options
+  (`--slots`, `--kv-type`, `--ctx-total`, `--headroom`, `--cap`).
+- Katana asks the same `/slots` endpoint for the window it tells the Claude CLI to use.
+- Atom's own compaction threshold for agent runs (`compact_at_tokens`, 20000) is separate and not tied to the card.

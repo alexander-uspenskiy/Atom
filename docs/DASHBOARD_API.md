@@ -51,7 +51,9 @@ Model profiles, each a separate llama-server (`ops/llama-server.sh <profile>`).
 
 - `GET /api/models` → `{"active": "qwen", "models": [ModelInfo]}` (id, label, detail, model, base_url, size_gb, installed, running, managed, download progress).
 - `POST /api/models/{profile}/activate` body `{"start": true}` → make it the default; starts its server if downloaded and not running.
-- `POST /api/models/{profile}/{start|stop|download}` → same payload. Unknown profile/action → 404; not downloaded → 409; stop with no llama-server running or started by Atom → 409 (a server started from a terminal is adopted via its port).
+- `POST /api/models/{profile}/{start|stop|restart|download}` → same payload. `restart` applies a changed model card (stops the server; a launchd-managed one comes back by itself, otherwise Atom starts it after ~15 s). Unknown profile/action → 404; not downloaded → 409; stop with no llama-server running or started by Atom → 409 (a server started from a terminal is adopted via its port).
+- `GET /api/models/{profile}/card` → `{"card": ModelCard, "how": "kept|created|rebuilt"}`: what the model can do (`ctx_train`, `architecture`, `kv_bytes_per_token`, `weights_bytes`) and how it should run (`slots`, `ctx_per_slot`, `ctx_total`, `kv_type`, `est_kv_bytes`, `warnings`). Created from the GGUF header if missing, rebuilt if the model file changed, otherwise kept. 409 if the model is not downloaded.
+- `GET /api/llm/context` → the active model's card next to the live slots: `{"profile", "card", "live": {"slots": [{id, n_ctx, busy, role}], "ctx_per_slot", "slot_count"}, "status": "ok|mismatch|down|no_card", "message"}`. `mismatch` means the running server was started with different slot sizes than the card (restart it). The same summary is in `GET /api/status` as `llm.context` (`status`, `message`, `ctx_per_slot`, `card_ctx_per_slot`, `ctx_train`).
 
 ## Agents (saved configurations of the web agent)
 

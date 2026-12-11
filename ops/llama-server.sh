@@ -29,7 +29,20 @@ MMPROJ="${MMPROJ:-${ATOM_MMPROJ:-$(dirname "$MODEL")/mmproj-F16.gguf}}"
 MMPROJ_ARGS=()
 if [ "$MMPROJ" != "none" ] && [ -f "$MMPROJ" ]; then MMPROJ_ARGS=(--mmproj "$MMPROJ"); fi
 PORT="${ATOM_LLM_PORT:-$DEF_PORT}"
-CTX_TOTAL="${ATOM_CTX_TOTAL:-98304}"   # divided across slots -> 32768 each
+# Context window, slot count and KV-cache type come from the profile's model card (modelcards/<profile>.json), which is
+# created from the GGUF header on first start and rebuilt if the model file changes (see atom/modelcard.py,
+# `atom models <profile>`). ATOM_CTX_TOTAL / ATOM_SLOTS / ATOM_KV_TYPE override it; if the card can't be made the old
+# defaults (98304 total, 3 slots, f16) apply, so a card problem never stops the model server from starting.
+CARD_CTX_TOTAL=""; CARD_SLOTS=""; CARD_KV_TYPE=""
+if [ -z "${ATOM_CTX_TOTAL:-}" ]; then
+  PY="$(cd "$(dirname "$0")/.." && pwd)/.venv/bin/python"; [ -x "$PY" ] || PY="$(command -v python3)"
+  CARD_ENV="$(cd "$(dirname "$0")/.." && "$PY" -m atom models "$PROFILE" --shell 2>/dev/null)" && eval "$CARD_ENV" \
+    || echo "llama-server.sh: no model card for $PROFILE, using default context" >&2
+fi
+CTX_TOTAL="${ATOM_CTX_TOTAL:-${CARD_CTX_TOTAL:-98304}}"
+SLOTS="${ATOM_SLOTS:-${CARD_SLOTS:-3}}"
+KV_TYPE="${ATOM_KV_TYPE:-${CARD_KV_TYPE:-f16}}"
+echo "llama-server.sh: $PROFILE context $CTX_TOTAL total over $SLOTS slots (KV $KV_TYPE)" >&2
 
 # Extra per-run flags, e.g. ATOM_EXTRA_ARGS="--spec-type draft-mtp --spec-draft-n-max 2" (word-split on purpose).
 # shellcheck disable=SC2086
@@ -38,6 +51,6 @@ CTX_TOTAL="${ATOM_CTX_TOTAL:-98304}"   # divided across slots -> 32768 each
 CACHE_RAM="${ATOM_CACHE_RAM:-3072}"
 
 exec "${LLAMA_SERVER_BIN:-llama-server}" --cache-ram "$CACHE_RAM" ${ATOM_EXTRA_ARGS:-} -m "$MODEL" --jinja \
-  -c "$CTX_TOTAL" -np 3 -ngl 99 ${MMPROJ_ARGS[@]+"${MMPROJ_ARGS[@]}"} \
+  -c "$CTX_TOTAL" -np "$SLOTS" --cache-type-k "$KV_TYPE" --cache-type-v "$KV_TYPE" -ngl 99 ${MMPROJ_ARGS[@]+"${MMPROJ_ARGS[@]}"} \
   --host 127.0.0.1 --port "$PORT" \
   --alias "$ALIAS"

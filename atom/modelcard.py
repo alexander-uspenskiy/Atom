@@ -250,3 +250,72 @@ def describe(card: dict) -> str:
              f" of {gib(card['budget']['ram_bytes'])} RAM"]
     lines += [f"  WARNING: {w}" for w in card.get("warnings", [])]
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- profiles, launch, live comparison
+
+_card_cache: dict[str, tuple[float, dict]] = {}
+
+
+def read_card(card_id: str, directory: Path = CARDS_DIR) -> dict | None:
+    """The saved card of a profile, or None. Cached by file mtime, so it is cheap enough for the status poll."""
+    path = directory / f"{card_id}.json"
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return None
+    hit = _card_cache.get(str(path))
+    if hit and hit[0] == mtime:
+        return hit[1]
+    try:
+        card = json.loads(path.read_text())
+        validate_card(card)
+    except (OSError, ValueError):
+        return None
+    _card_cache[str(path)] = (mtime, card)
+    return card
+
+
+def ensure_card(profile: str, profiles: dict, directory: Path = CARDS_DIR, **overrides) -> tuple[dict, str]:
+    """The card of a model profile, built from its GGUF when there is none or the model file changed (different
+    file name, size or trained context). A card whose model is unchanged is kept as it is, so edits to its slots,
+    kv_type or ctx_total survive. Returns (card, "kept" | "created" | "rebuilt")."""
+    prof = profiles[profile]
+    gguf = find_in_hf_cache(prof["repo"], prof["files"][0])
+    if not gguf:
+        raise ModelCardError(f"{prof['files'][0]} is not in the Hugging Face cache; download the model first")
+    facts = inspect_gguf(gguf)
+    old = read_card(profile, directory)
+    if old and old["file"] == gguf.name and old.get("weights_bytes") == facts["weights_bytes"] \
+            and old["ctx_train"] == facts["ctx_train"] and not overrides:
+        return old, "kept"
+    keep = {k: old[k] for k in ("kv_type", "slots") if old and k in old}
+    card = build_card(profile, gguf, label=prof["label"], alias=prof["alias"], port=prof["port"], repo=prof["repo"],
+                      mmproj=next((f for f in prof["files"] if f.startswith("mmproj")), None), **{**keep, **overrides})
+    save_card(card, directory)
+    return card, "rebuilt" if old else "created"
+
+
+def shell_assignments(card: dict) -> str:
+    """Lines for `eval` in ops/llama-server.sh. Only integers and a validated kv_type, so nothing needs quoting."""
+    return "\n".join([f"CARD_CTX_TOTAL={card['ctx_total']}", f"CARD_SLOTS={card['slots']}",
+                      f"CARD_KV_TYPE={card['kv_type']}"])
+
+
+def context_report(profile: str, card: dict | None, slots: list[dict], healthy: bool = True) -> dict:
+    """What the active model can do (card) next to what the running server was started with (live slots)."""
+    sizes = [int(s["n_ctx"]) for s in slots if s.get("n_ctx")]
+    live = min(sizes) if sizes else None
+    report: dict = {"profile": profile, "card": card, "live": {"slots": slots, "ctx_per_slot": live,
+                                                                "slot_count": len(slots)}}
+    if card is None:
+        report.update(status="no_card", message="No model card yet; it is created the next time the server starts.")
+    elif not healthy or live is None:
+        report.update(status="down", message="The model server is not answering, so the live window is unknown.")
+    elif live == card["ctx_per_slot"] and len(slots) == card["slots"]:
+        report.update(status="ok", message=f"Running {len(slots)} slots of {live:,} tokens, as the card says.")
+    else:
+        report.update(status="mismatch",
+                      message=f"The server runs {len(slots)} slots of {live:,} tokens but the card says "
+                              f"{card['slots']} of {card['ctx_per_slot']:,}. Restart the model server to apply the card.")
+    return report

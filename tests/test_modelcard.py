@@ -127,3 +127,52 @@ def test_card_roundtrip_and_validation(tmp_path):
         mc.validate_card(dict(card, ctx_total=card["ctx_total"] + 1))
     with pytest.raises(mc.ModelCardError):
         mc.validate_card(dict(card, kv_type="q2"))
+
+
+# ---------------------------------------------------------------- profiles, launcher output, live comparison
+
+def profile_env(tmp_path, monkeypatch):
+    gguf = tmp_path / "m.gguf"
+    write_gguf(gguf, **HYBRID)
+    monkeypatch.setattr(mc, "find_in_hf_cache", lambda repo, name: gguf)
+    profiles = {"tp": {"label": "Test", "alias": "tp-alias", "port": 9001, "repo": "x/y", "files": ["m.gguf"]}}
+    return gguf, profiles, tmp_path / "cards"
+
+
+def test_ensure_card_creates_keeps_and_rebuilds(tmp_path, monkeypatch):
+    gguf, profiles, cards = profile_env(tmp_path, monkeypatch)
+    card, how = mc.ensure_card("tp", profiles, cards)
+    assert how == "created" and (cards / "tp.json").exists() and card["alias"] == "tp-alias"
+    edited = dict(card, slots=2, ctx_per_slot=card["ctx_total"] // 2)
+    mc.save_card(edited, cards)
+    again, how = mc.ensure_card("tp", profiles, cards)
+    assert how == "kept" and again["slots"] == 2                       # edits survive while the model is unchanged
+    write_gguf(gguf, **{**HYBRID, "context_length": 131072})            # a different model file
+    rebuilt, how = mc.ensure_card("tp", profiles, cards)
+    assert how == "rebuilt" and rebuilt["ctx_train"] == 131072 and rebuilt["slots"] == 2   # slots/kv_type carried over
+
+
+def test_ensure_card_needs_the_model_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(mc, "find_in_hf_cache", lambda repo, name: None)
+    with pytest.raises(mc.ModelCardError):
+        mc.ensure_card("tp", {"tp": {"repo": "x/y", "files": ["m.gguf"]}}, tmp_path)
+
+
+def test_shell_assignments_are_plain_values(tmp_path, monkeypatch):
+    _gguf, profiles, cards = profile_env(tmp_path, monkeypatch)
+    card, _ = mc.ensure_card("tp", profiles, cards)
+    lines = dict(l.split("=") for l in mc.shell_assignments(card).splitlines())
+    assert lines["CARD_CTX_TOTAL"] == str(card["ctx_total"]) and lines["CARD_SLOTS"] == "3"
+    assert lines["CARD_KV_TYPE"] in mc.KV_TYPES
+
+
+def test_context_report_states(tmp_path, monkeypatch):
+    _gguf, profiles, cards = profile_env(tmp_path, monkeypatch)
+    card, _ = mc.ensure_card("tp", profiles, cards)
+    live = [{"id": i, "n_ctx": card["ctx_per_slot"], "busy": False} for i in range(3)]
+    assert mc.context_report("tp", card, live)["status"] == "ok"
+    small = [{"id": i, "n_ctx": 32768, "busy": False} for i in range(3)]
+    r = mc.context_report("tp", card, small)
+    assert r["status"] == "mismatch" and "Restart" in r["message"] and r["live"]["ctx_per_slot"] == 32768
+    assert mc.context_report("tp", card, [], healthy=False)["status"] == "down"
+    assert mc.context_report("tp", None, live)["status"] == "no_card"

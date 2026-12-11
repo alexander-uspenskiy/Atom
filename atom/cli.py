@@ -95,6 +95,14 @@ def cmd_models(a) -> int:
     from atom import modelcard
     from atom.config import LLM_PROFILES
     prof = LLM_PROFILES.get(a.model)
+    if a.shell:     # for ops/llama-server.sh: print launch settings from the (created or kept) card, nothing else
+        try:
+            card, _ = modelcard.ensure_card(a.model, LLM_PROFILES, **({"ctx_total": a.ctx_total} if a.ctx_total else {}))
+        except (modelcard.ModelCardError, KeyError) as e:
+            print(f"model card: {e}", file=sys.stderr)
+            return 2
+        print(modelcard.shell_assignments(card))
+        return 0
     try:
         if prof:
             gguf = modelcard.find_in_hf_cache(prof["repo"], prof["files"][0])
@@ -143,6 +151,8 @@ def main() -> None:
     m.add_argument("--headroom", type=float, default=12, help="GiB of RAM kept free for the OS and other services")
     m.add_argument("--cap", type=int, default=524288, help="largest total context to pick automatically")
     m.add_argument("--write", action="store_true", help="save the card to modelcards/<id>.json")
+    m.add_argument("--shell", action="store_true",
+                   help="print CARD_CTX_TOTAL/CARD_SLOTS/CARD_KV_TYPE for the launcher (creates the card if missing)")
     ls = sub.add_parser("runs")
     ls.add_argument("--limit", type=int, default=15)
     sh = sub.add_parser("show")

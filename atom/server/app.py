@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import re
 import time
@@ -13,7 +14,7 @@ from typing import Any, AsyncIterator
 from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 
-from .. import atomfile, fileindex, imagegen
+from .. import atomfile, fileindex, imagegen, modelcard
 from .. import stats as stats_mod
 from .. import sysmon
 from ..assistant import Assistant
@@ -28,6 +29,8 @@ from ..stores import Conflict, Invalid, NotFound
 from ..uploads import media_type
 from ..tools import build_tools
 from pydantic import BaseModel, Field
+
+log = logging.getLogger("atom.server")
 
 
 LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1", "testserver"}     # "testserver" is Starlette's TestClient
@@ -184,7 +187,7 @@ class VariableIn(BaseModel):
     domains: list[str] = []
 
 
-VERSION = "0.34.3"
+VERSION = "0.35.0"
 DIST = ROOT / "web" / "dist"
 
 
@@ -320,9 +323,18 @@ def create_app(services: Services | None = None, *, start_scheduler: bool = True
             if health_memo["fails"] < HEALTH_FAILS_BEFORE_DOWN and health_memo["slots"]:
                 healthy, slots, vision = True, health_memo["slots"], health_memo["vision"]   # blip: keep last known good
         roles = {eff.agent_slot: "agent", eff.extract_slot: "extract", eff.chat_slot: "chat"}
+        ctx = modelcard.context_report(eff.llm_profile, modelcard.read_card(eff.llm_profile), slots, healthy)
+        if ctx["status"] != health_memo.get("ctx_status"):
+            health_memo["ctx_status"] = ctx["status"]
+            if ctx["status"] == "mismatch":
+                log.warning("model %s: %s", eff.llm_profile, ctx["message"])
         return {"version": VERSION,
                 "llm": {"healthy": healthy, "profile": eff.llm_profile, "base_url": eff.llm_base_url, "model": eff.llm_model, "vision": vision,
-                        "slots": [{**s, "role": roles.get(s["id"], "other")} for s in slots]},
+                        "slots": [{**s, "role": roles.get(s["id"], "other")} for s in slots],
+                        "context": {"status": ctx["status"], "message": ctx["message"],
+                                    "ctx_per_slot": ctx["live"]["ctx_per_slot"],
+                                    "card_ctx_per_slot": (ctx["card"] or {}).get("ctx_per_slot"),
+                                    "ctx_train": (ctx["card"] or {}).get("ctx_train")}},
                 "images": imagegen.QUEUE.snapshot(),
                 "runs": {"running": svc.run_manager.active_ids(), "queued": svc.run_manager.queued_count(),
                          "max_concurrent": eff.max_concurrent_runs},
@@ -382,6 +394,38 @@ def create_app(services: Services | None = None, *, start_scheduler: bool = True
         svc = svc_of(request)
         return {"active": svc.settings.effective().llm_profile, "models": await svc.models.list()}
 
+    async def _restart_model(svc: Services, profile: str) -> None:
+        svc.models.stop(profile)
+        for _ in range(30):                                   # wait for the old process to release the port
+            if await asyncio.to_thread(svc.models.external_pid, profile) is None:
+                break
+            await asyncio.sleep(1)
+        await asyncio.sleep(15)                               # launchd KeepAlive restarts it within ~10 s
+        if not await svc.models.running(profile) and await asyncio.to_thread(svc.models.external_pid, profile) is None:
+            svc.models.start(profile)
+
+    @app.get("/api/models/{profile}/card")
+    async def model_card(profile: str):
+        """The model card of a profile (created from its GGUF header if missing; 409 if the model is not downloaded)."""
+        if profile not in LLM_PROFILES:
+            raise NotFound(f"unknown model '{profile}'")
+        try:
+            card, how = await asyncio.to_thread(modelcard.ensure_card, profile, LLM_PROFILES)
+        except modelcard.ModelCardError as e:
+            raise Conflict(str(e))
+        return {"card": card, "how": how}
+
+    @app.get("/api/llm/context")
+    async def llm_context(request: Request):
+        """Context window of the active model: its card (what it can do, how it should run) next to the live slots."""
+        svc = svc_of(request)
+        eff = svc.settings.effective()
+        healthy = await svc.llm.healthy()
+        slots = await svc.llm.slots() if healthy else []
+        roles = {eff.agent_slot: "agent", eff.extract_slot: "extract", eff.chat_slot: "chat"}
+        slots = [{**s, "role": roles.get(s["id"], "other")} for s in slots]
+        return modelcard.context_report(eff.llm_profile, modelcard.read_card(eff.llm_profile), slots, healthy)
+
     @app.post("/api/models/{profile}/activate")
     async def activate_model(request: Request, profile: str, body: dict = Body(default={})):
         """Make `profile` the default model. Starts its server if it is downloaded but not running."""
@@ -408,6 +452,12 @@ def create_app(services: Services | None = None, *, start_scheduler: bool = True
             if not svc.models.managed(profile) and svc.models.external_pid(profile) is None:
                 raise Conflict("no llama-server found on this model's port (it may not be running)")
             svc.models.stop(profile)
+        elif action == "restart":
+            # Applies a changed model card: the server must be restarted to get new slot sizes. A launchd-managed
+            # server comes back by itself after stop; otherwise it is started again here.
+            if not svc.models.managed(profile) and svc.models.external_pid(profile) is None:
+                raise Conflict("no llama-server found on this model's port (it may not be running)")
+            asyncio.create_task(_restart_model(svc, profile))
         elif action == "download":
             svc.models.download(profile)
         else:
