@@ -75,3 +75,19 @@ def test_output_config_effort_is_rewritten_to_a_level_the_template_accepts():
         assert out["output_config"]["effort"] == want and out["chat_template_kwargs"]["reasoning_effort"] == want
     out = json.loads(ap.rewrite("v1/messages", json.dumps(body(output_config={"effort": "bogus"})).encode()))
     assert "effort" not in out["output_config"]
+
+
+def test_adaptive_thinking_gets_a_token_budget(monkeypatch):
+    """Claude Code sends adaptive thinking, which llama-server runs unbounded; the adapter bounds it by level."""
+    monkeypatch.delenv("ATOM_THINKING_BUDGET", raising=False)
+    for effort, want in (("low", 2048), ("medium", 8192), ("max", 16384)):
+        out = json.loads(ap.rewrite("v1/messages", json.dumps(
+            body(thinking={"type": "adaptive"}, output_config={"effort": effort})).encode()))
+        assert out["thinking"] == {"type": "enabled", "budget_tokens": want}
+    out = json.loads(ap.rewrite("v1/messages", json.dumps(body(thinking={"type": "enabled", "budget_tokens": 99})).encode()))
+    assert out["thinking"]["budget_tokens"] == 99                               # the client's own budget stands
+    out = json.loads(ap.rewrite("v1/messages", json.dumps(body(thinking={"type": "disabled"})).encode()))
+    assert out["thinking"] == {"type": "disabled"}
+    monkeypatch.setenv("ATOM_THINKING_BUDGET", "-1")
+    out = json.loads(ap.rewrite("v1/messages", json.dumps(body(thinking={"type": "adaptive"})).encode()))
+    assert out["thinking"] == {"type": "adaptive"}                              # unlimited: left alone

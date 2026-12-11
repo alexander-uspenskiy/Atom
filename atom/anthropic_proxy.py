@@ -11,6 +11,7 @@ Mounted by the server at `/anthropic/{path}`; point a client's ANTHROPIC_BASE_UR
 from __future__ import annotations
 
 import json
+import os
 from typing import Any
 
 import httpx
@@ -22,6 +23,20 @@ ALLOWED = {"v1/messages", "v1/messages/count_tokens", "v1/models"}
 #   Qwen4 template: xhigh | high | low (| off)      Qwen3.x template: low | medium | xhigh
 EFFORT_QWEN4 = {"low": "low", "medium": "high", "high": "high", "xhigh": "xhigh", "max": "xhigh"}
 EFFORT_DEFAULT = {"low": "low", "medium": "medium", "high": "xhigh", "xhigh": "xhigh", "max": "xhigh"}
+
+
+# Thinking budget per mapped level, in tokens. Claude Code asks for "adaptive" thinking, which llama-server runs
+# unbounded: a Qwen4 Developer stage reasoned for four 32k-token passes (55 minutes) without writing a line. A budget
+# makes llama-server end the thinking itself. ATOM_THINKING_BUDGET overrides all levels (-1 = unlimited).
+THINKING_BUDGET = {"low": 2048, "medium": 4096, "high": 8192, "xhigh": 16384}
+DEFAULT_BUDGET = 8192
+
+
+def thinking_budget(level: str | None) -> int:
+    env = os.environ.get("ATOM_THINKING_BUDGET")
+    if env and env.lstrip("-").isdigit():
+        return int(env)
+    return THINKING_BUDGET.get(level or "", DEFAULT_BUDGET)
 
 
 def map_effort(model: str, effort: str) -> str | None:
@@ -65,6 +80,12 @@ def rewrite(path: str, raw: bytes) -> bytes:
         kwargs = body.get("chat_template_kwargs") if isinstance(body.get("chat_template_kwargs"), dict) else {}
         if extra:
             body["chat_template_kwargs"] = {**extra, **kwargs}
+        thinking = body.get("thinking")
+        if isinstance(thinking, dict) and thinking.get("type") in ("adaptive", "enabled") \
+                and "budget_tokens" not in thinking:
+            budget = thinking_budget((body.get("chat_template_kwargs") or {}).get("reasoning_effort"))
+            if budget > 0:
+                body["thinking"] = {"type": "enabled", "budget_tokens": budget}
         if has_effort:
             # llama-server also turns output_config.effort into reasoning_effort and 400s on levels the template lacks
             # (medium, max on Qwen4), so the client's value never goes upstream: the mapped one does, or none.
