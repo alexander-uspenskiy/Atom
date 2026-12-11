@@ -306,7 +306,7 @@ class Agent:
                 think = cfg.thinking == "on" or (cfg.thinking == "auto" and escalate)
                 escalate = False
                 slot = s.agent_slot if (cfg.thinking == "on" or not think) else s.extract_slot
-                max_tokens = 600 if not think else {"low": 1500, "medium": 3500, "xhigh": 6000}.get(cfg.effort, 1500)
+                max_tokens = 2000 if not think else {"low": 1500, "medium": 3500, "xhigh": 6000}.get(cfg.effort, 1500)
                 llm_n += 1
                 self._emit(run_id, "step_start", step=llm_n, think=think, effort=cfg.effort if think else None)
 

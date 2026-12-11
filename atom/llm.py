@@ -147,6 +147,12 @@ class LLM:
                 return await self._stream_once(body, t0, on_delta, base_url)
             except _Retryable as e:
                 last_exc = e
+                if e.cut_off and body["max_tokens"] < MAX_RETRY_TOKENS:
+                    # The reply hit max_tokens in the middle of a tool call, which llama-server reports as a 500
+                    # (unparseable arguments) instead of finish_reason=length. Resending the same request would be
+                    # cut at the same place, so give the next attempt twice the room.
+                    body["max_tokens"] = min(body["max_tokens"] * 2, MAX_RETRY_TOKENS)
+                    continue
                 await asyncio.sleep(2 * (attempt + 1))
             except httpx.TransportError as e:
                 # only retry if nothing was streamed yet (handled in _stream_once by raising _Retryable)
@@ -167,7 +173,9 @@ class LLM:
         try:
             async with client.stream("POST", "/chat/completions", json=body) as r:
                 if r.status_code >= 500 or r.status_code == 429:
-                    raise _Retryable(f"server {r.status_code}: {(await r.aread())[:300]!r}")
+                    err = await r.aread()
+                    raise _Retryable(f"server {r.status_code}: {err[:300]!r}",
+                                     cut_off=b"Failed to parse tool call arguments" in err)
                 if r.status_code >= 400:
                     raise LLMError(f"request rejected {r.status_code}: {(await r.aread())[:500]!r}")
                 async for line in r.aiter_lines():
@@ -246,8 +254,13 @@ class LLM:
             finish_reason=finish, timings=timings)
 
 
+MAX_RETRY_TOKENS = 8192   # ceiling for the automatic max_tokens increase after a cut-off tool call
+
+
 class _Retryable(Exception):
-    pass
+    def __init__(self, message: str, cut_off: bool = False):
+        super().__init__(message)
+        self.cut_off = cut_off   # the reply was cut off by max_tokens inside a tool call
 
 
 async def _emit(cb: DeltaCb | None, channel: str, text: str) -> None:
