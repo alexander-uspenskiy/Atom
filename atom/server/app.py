@@ -11,10 +11,11 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, AsyncIterator
 
+import httpx
 from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 
-from .. import atomfile, fileindex, imagegen, modelcard
+from .. import anthropic_proxy, atomfile, fileindex, imagegen, modelcard
 from .. import stats as stats_mod
 from .. import sysmon
 from ..assistant import Assistant
@@ -187,7 +188,7 @@ class VariableIn(BaseModel):
     domains: list[str] = []
 
 
-VERSION = "0.35.0"
+VERSION = "0.36.0"
 DIST = ROOT / "web" / "dist"
 
 
@@ -403,6 +404,32 @@ def create_app(services: Services | None = None, *, start_scheduler: bool = True
         await asyncio.sleep(15)                               # launchd KeepAlive restarts it within ~10 s
         if not await svc.models.running(profile) and await asyncio.to_thread(svc.models.external_pid, profile) is None:
             svc.models.start(profile)
+
+    @app.api_route("/anthropic/{path:path}", methods=["GET", "POST"])
+    async def anthropic_adapter(request: Request, path: str):
+        """Anthropic Messages API in front of the active llama-server, for Claude Code (Katana's Atom mode). It adds the
+        chat-template settings llama-server needs to honour the client's thinking/effort; see atom/anthropic_proxy.py."""
+        if path not in anthropic_proxy.ALLOWED:
+            raise NotFound("not an adapted Anthropic path")
+        svc = svc_of(request)
+        root = svc.llm._root()
+        try:
+            client, upstream = await anthropic_proxy.open_upstream(root, request.method, path, await request.body(),
+                                                                   dict(request.headers))
+        except httpx.HTTPError as e:
+            return JSONResponse({"type": "error", "error": {"type": "api_error", "message": f"model server unreachable: {e}"}},
+                                status_code=502)
+
+        async def relay() -> AsyncIterator[bytes]:
+            try:
+                async for chunk in upstream.aiter_raw():
+                    yield chunk
+            finally:                      # also runs when the client disconnects, which stops the generation upstream
+                await upstream.aclose()
+                await client.aclose()
+
+        return StreamingResponse(relay(), status_code=upstream.status_code,
+                                 media_type=upstream.headers.get("content-type", "application/json"))
 
     @app.get("/api/models/{profile}/card")
     async def model_card(profile: str):
