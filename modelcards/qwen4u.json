@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "id": "qwen4u",
+  "label": "Qwen4-35B-A3B Uncensored",
+  "alias": "qwen4-35b-a3b-uncensored",
+  "port": 8083,
+  "repo": "OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v2-GGUF",
+  "file": "Qwen4-35B-A3B-Uncensored-Heretic-v2-UD-Q4_K_XL-00001-of-00002.gguf",
+  "mmproj": "mmproj-Qwen4-35B-A3B-BF16.gguf",
+  "architecture": "qwen4exp",
+  "ctx_train": 1048576,
+  "block_count": 41,
+  "full_attention_layers": 10,
+  "kv_heads": 2,
+  "key_length": 256,
+  "value_length": 256,
+  "weights_bytes": 36239364384,
+  "kv_type": "q8_0",
+  "slots": 3,
+  "ctx_total": 516096,
+  "ctx_per_slot": 172032,
+  "kv_bytes_per_token": 10880,
+  "est_kv_bytes": 5615124480,
+  "est_total_bytes": 41854488864,
+  "budget": {
+    "ram_bytes": 68719476736,
+    "headroom_gib": 12,
+    "practical_cap": 524288
+  },
+  "warnings": []
+}

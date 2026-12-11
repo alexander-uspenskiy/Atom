@@ -5,6 +5,7 @@ import argparse
 import asyncio
 import json
 import sys
+from pathlib import Path
 
 from .config import get_settings
 from .services import Services
@@ -89,6 +90,33 @@ async def cmd_llm_check(a: argparse.Namespace) -> int:
     return 0 if ok else 2
 
 
+def cmd_models(a) -> int:
+    """`atom models card <profile|gguf-path>`: read a model's GGUF header and print (or --write) its model card."""
+    from atom import modelcard
+    from atom.config import LLM_PROFILES
+    prof = LLM_PROFILES.get(a.model)
+    try:
+        if prof:
+            gguf = modelcard.find_in_hf_cache(prof["repo"], prof["files"][0])
+            if not gguf:
+                print(f"{prof['files'][0]} is not in the Hugging Face cache; download it first.", file=sys.stderr)
+                return 2
+            ident = dict(card_id=a.model, label=prof["label"], alias=prof["alias"], port=prof["port"], repo=prof["repo"],
+                         mmproj=next((f for f in prof["files"] if f.startswith("mmproj")), None))
+        else:
+            gguf = Path(a.model).expanduser()
+            ident = dict(card_id=a.id or gguf.stem.lower()[:40], alias=a.id or gguf.stem)
+        card = modelcard.build_card(gguf=gguf, kv_type=a.kv_type, slots=a.slots, ctx_total=a.ctx_total,
+                                    headroom_gib=a.headroom, practical_cap=a.cap, **ident)
+    except modelcard.ModelCardError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    print(modelcard.describe(card))
+    if a.write:
+        print("wrote", modelcard.save_card(card))
+    return 0
+
+
 def main() -> None:
     p = argparse.ArgumentParser(prog="atom")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -106,6 +134,15 @@ def main() -> None:
     sv.add_argument("--host")
     sv.add_argument("--port", type=int)
     sub.add_parser("llm-check")
+    m = sub.add_parser("models", help="work out a model card from a model's GGUF header")
+    m.add_argument("model", help="a profile id (qwen, arete, uncensored, qwen4u) or a path to a .gguf file")
+    m.add_argument("--id", help="card id when MODEL is a path")
+    m.add_argument("--kv-type", default="q8_0", choices=["f16", "q8_0", "q4_0"])
+    m.add_argument("--slots", type=int, default=3)
+    m.add_argument("--ctx-total", type=int, help="total context to run with (default: the largest that fits)")
+    m.add_argument("--headroom", type=float, default=12, help="GiB of RAM kept free for the OS and other services")
+    m.add_argument("--cap", type=int, default=524288, help="largest total context to pick automatically")
+    m.add_argument("--write", action="store_true", help="save the card to modelcards/<id>.json")
     ls = sub.add_parser("runs")
     ls.add_argument("--limit", type=int, default=15)
     sh = sub.add_parser("show")
@@ -117,6 +154,8 @@ def main() -> None:
         sys.exit(cmd_serve(a))
     if a.cmd == "llm-check":
         sys.exit(asyncio.run(cmd_llm_check(a)))
+    if a.cmd == "models":
+        sys.exit(cmd_models(a))
     if a.cmd == "runs":
         sys.exit(cmd_runs(a))
     if a.cmd == "show":

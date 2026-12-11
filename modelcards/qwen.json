@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "id": "qwen",
+  "label": "Qwen3.8-27B",
+  "alias": "qwen3.8-27b",
+  "port": 8080,
+  "repo": "unsloth/Qwen3.8-27B-GGUF",
+  "file": "Qwen3.8-27B-UD-Q4_K_M.gguf",
+  "mmproj": "mmproj-F16.gguf",
+  "architecture": "qwen35",
+  "ctx_train": 262144,
+  "block_count": 65,
+  "full_attention_layers": 16,
+  "kv_heads": 4,
+  "key_length": 256,
+  "value_length": 256,
+  "weights_bytes": 16464440224,
+  "kv_type": "q8_0",
+  "slots": 3,
+  "ctx_total": 516096,
+  "ctx_per_slot": 172032,
+  "kv_bytes_per_token": 34816,
+  "est_kv_bytes": 17968398336,
+  "est_total_bytes": 34432838560,
+  "budget": {
+    "ram_bytes": 68719476736,
+    "headroom_gib": 12,
+    "practical_cap": 524288
+  },
+  "warnings": []
+}
