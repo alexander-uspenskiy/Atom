@@ -33,7 +33,11 @@ CTX_TOTAL="${ATOM_CTX_TOTAL:-98304}"   # divided across slots -> 32768 each
 
 # Extra per-run flags, e.g. ATOM_EXTRA_ARGS="--spec-type draft-mtp --spec-draft-n-max 2" (word-split on purpose).
 # shellcheck disable=SC2086
-exec "${LLAMA_SERVER_BIN:-llama-server}" ${ATOM_EXTRA_ARGS:-} -m "$MODEL" --jinja \
+# Host-RAM prompt cache (llama-server defaults to 8192 MiB, ~15 saved prefixes of 450-680 MiB). On a 64 GB Mac that
+# default pushed the machine into swap, so it is capped; raise ATOM_CACHE_RAM if prefix re-processing becomes the bottleneck.
+CACHE_RAM="${ATOM_CACHE_RAM:-3072}"
+
+exec "${LLAMA_SERVER_BIN:-llama-server}" --cache-ram "$CACHE_RAM" ${ATOM_EXTRA_ARGS:-} -m "$MODEL" --jinja \
   -c "$CTX_TOTAL" -np 3 -ngl 99 ${MMPROJ_ARGS[@]+"${MMPROJ_ARGS[@]}"} \
   --host 127.0.0.1 --port "$PORT" \
   --alias "$ALIAS"
