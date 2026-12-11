@@ -59,9 +59,20 @@ def rewrite(path: str, raw: bytes) -> bytes:
     if not isinstance(body, dict):
         return raw
     extra = template_kwargs(body)
-    if extra:
+    cfg = body.get("output_config")
+    has_effort = isinstance(cfg, dict) and "effort" in cfg
+    if extra or has_effort:
         kwargs = body.get("chat_template_kwargs") if isinstance(body.get("chat_template_kwargs"), dict) else {}
-        body["chat_template_kwargs"] = {**extra, **kwargs}
+        if extra:
+            body["chat_template_kwargs"] = {**extra, **kwargs}
+        if has_effort:
+            # llama-server also turns output_config.effort into reasoning_effort and 400s on levels the template lacks
+            # (medium, max on Qwen4), so the client's value never goes upstream: the mapped one does, or none.
+            mapped = (body.get("chat_template_kwargs") or {}).get("reasoning_effort")
+            if mapped:
+                cfg["effort"] = mapped
+            else:
+                cfg.pop("effort", None)
         return json.dumps(body).encode()
     return raw
 

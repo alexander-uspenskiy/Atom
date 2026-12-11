@@ -66,3 +66,12 @@ def test_route_injects_kwargs_and_streams_back(client, upstream):
 def test_route_refuses_other_paths(client, upstream):
     assert client.post("/anthropic/v1/chat/completions", json={}).status_code == 404
     assert client.get("/anthropic/props").status_code == 404
+
+
+def test_output_config_effort_is_rewritten_to_a_level_the_template_accepts():
+    """llama-server converts output_config.effort itself and rejects medium/max on Qwen4: send the mapped level."""
+    for sent, want in (("medium", "high"), ("max", "xhigh"), ("low", "low")):
+        out = json.loads(ap.rewrite("v1/messages", json.dumps(body(output_config={"effort": sent})).encode()))
+        assert out["output_config"]["effort"] == want and out["chat_template_kwargs"]["reasoning_effort"] == want
+    out = json.loads(ap.rewrite("v1/messages", json.dumps(body(output_config={"effort": "bogus"})).encode()))
+    assert "effort" not in out["output_config"]
