@@ -10,6 +10,7 @@ export function SkillList({ skills }: { skills: Skill[] }) {
           <div className="flex items-center gap-2">
             <code className="text-xs font-semibold">{s.name}</code>
             {s.scope === "project" && <Badge tone="accent">project</Badge>}
+            {s.scope === "builtin" && <Badge>built-in</Badge>}
             {s.enabled === false && <Badge>disabled</Badge>}
           </div>
           {s.description && <p className="mt-0.5 text-xs text-muted">{s.description}</p>}

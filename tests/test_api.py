@@ -566,7 +566,7 @@ def test_user_and_project_skills(client, tmp_path):
     proj = client.post("/api/projects", json={"name": "P", "folder": str(folder)}).json()
     client.post("/api/skills", json={"name": "greet", "description": "say hi", "body": "hi"})
     # project skills only show up with the project; user ones are always there
-    assert [s["name"] for s in client.get("/api/skills").json()] == ["greet"]
+    assert [s["name"] for s in client.get("/api/skills").json() if s["scope"] != "builtin"] == ["greet"]
     got = {s["name"]: s for s in client.get(f"/api/skills?project_id={proj['id']}").json()}
     assert got["deploy"]["scope"] == "project" and got["greet"]["scope"] == "user"
     # create at project level -> <folder>/.agents/skills
@@ -656,6 +656,13 @@ def test_chat_reply_cut_off_while_thinking_retries_without_thinking(client, fake
     read_sse(client, "POST", url, {"content": "again", "thinking": False})
     last = client.get(f"/api/conversations/{conv['id']}").json()["messages"][-1]
     assert "ran out of tokens" in last["content"]
+
+
+def test_builtin_blender_skill_is_listed_and_read_only(client):
+    skills = {s["name"]: s for s in client.get("/api/skills").json()}
+    assert skills["blender-headless"]["scope"] == "builtin"
+    assert client.put("/api/skills/blender-headless", json={"body": "x"}).status_code == 422
+    assert client.delete("/api/skills/blender-headless").status_code == 422
 
 
 def test_reply_budget():

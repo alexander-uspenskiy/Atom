@@ -125,6 +125,7 @@ export default function SkillsPage() {
                     </select>
                   )}
                   {current?.scope === "project" && <Badge tone="accent">project</Badge>}
+                  {current?.scope === "builtin" && <Badge>built-in (read-only: save a user skill with the same name to override)</Badge>}
                   {current?.created_by === "assistant" && <Badge tone="accent">created by assistant</Badge>}
                 </div>
                 <Field label="Description" htmlFor="sk-desc"><input id="sk-desc" className="input" value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></Field>

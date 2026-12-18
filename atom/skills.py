@@ -1,9 +1,10 @@
 """Skills: reusable procedures stored as <root>/<name>/SKILL.md (YAML frontmatter + markdown body).
 
-Two levels:
+Three levels (a higher one overrides a same-named lower one):
 - user skills   live in ~/.atom-skills (override with ATOM_SKILLS_DIR) and are available everywhere;
 - project skills live inside a project folder, in `<folder>/.agents/skills` (or a legacy `<folder>/.atom/skills`), and are
   available only when working in that folder (a chat project, or an agent whose working folder it is).
+- built-in skills ship in atom/builtin_skills (read-only; create a user skill with the same name to override one).
 A project skill with the same name as a user skill wins.
 
 Progressive disclosure: a system prompt only carries a one-line catalog entry per skill; the full body is
@@ -22,6 +23,7 @@ from .stores import Conflict, Invalid, NotFound
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 PROJECT_SUBDIRS = (".agents/skills", ".atom/skills")     # first one is where new project skills are written; .atom/skills is legacy
+BUILTIN_DIR = Path(__file__).resolve().parent / "builtin_skills"     # shipped with Atom, read-only, lowest priority
 KNOWN_KEYS = ("name", "description", "when_to_use", "enabled", "created_by")
 
 
@@ -65,7 +67,8 @@ class SkillStore:
 
     def _roots(self, folder: str | Path | None) -> list[tuple[str, Path]]:
         """(scope, root) in priority order: project folders first, then the user folder."""
-        return [("project", r) for r in self._project_roots(folder)] + [("user", self.root)]
+        return ([("project", r) for r in self._project_roots(folder)] + [("user", self.root)]
+                + [("builtin", BUILTIN_DIR)])
 
     def _find(self, name: str, folder: str | Path | None) -> tuple[str, Path] | None:
         self._slug(name)
@@ -153,6 +156,8 @@ class SkillStore:
 
     def update(self, name: str, d: dict, folder: str | Path | None = None) -> dict:
         cur = self.get(name, folder)
+        if cur["scope"] == "builtin":
+            raise Invalid("built-in skills are read-only: create a user skill with the same name to override it")
         merged = {**cur, **{k: v for k, v in d.items() if k in ("description", "when_to_use", "body", "enabled")}}
         if not (merged["body"] or "").strip():
             raise Invalid("body is required")
@@ -162,4 +167,6 @@ class SkillStore:
 
     def delete(self, name: str, folder: str | Path | None = None) -> None:
         cur = self.get(name, folder)
+        if cur["scope"] == "builtin":
+            raise Invalid("built-in skills cannot be deleted: create a disabled user skill with the same name to hide it")
         shutil.rmtree(Path(cur["path"]).parent, ignore_errors=True)
