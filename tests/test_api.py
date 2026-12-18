@@ -842,3 +842,42 @@ def test_api_call_log(client):
     assert [(c["method"], c["path"]) for c in items][:2] == [("POST", "/api/agents/run"), ("GET", "/api/agents")]
     assert items[0]["status"] == 404 and items[1]["client"] == "external"
     assert client.get("/api/calls?failed=true").json()["total"] == 1
+
+
+def test_partial_reply_draft_is_recovered_after_a_hard_kill(client, svc):
+    conv = client.post("/api/conversations", json={}).json()
+    a = svc.assistant
+    a._save_draft(conv["id"], {"content": "half an answer", "reasoning": "thinking so far"})
+    assert a._draft_file(conv["id"]).exists()
+    a._recover_drafts()
+    msgs = client.get(f"/api/conversations/{conv['id']}").json()["messages"]
+    assert msgs[-1]["role"] == "assistant" and "half an answer" in msgs[-1]["content"] and msgs[-1]["reasoning"] == "thinking so far"
+    assert "interrupted" in msgs[-1]["content"] and not a._draft_file(conv["id"]).exists()
+    a._recover_drafts()                                   # nothing left: no duplicate message
+    assert len(client.get(f"/api/conversations/{conv['id']}").json()["messages"]) == len(msgs)
+
+
+def test_resume_watcher_picks_up_a_file_written_after_startup(client, svc, fake):
+    import json
+    import asyncio
+    import atom.assistant as am
+    conv = client.post("/api/conversations", json={}).json()
+    seen = []
+
+    async def fake_resume(items):
+        seen.extend(items)
+    svc.assistant._resume_all = fake_resume
+
+    async def go():
+        t = asyncio.create_task(svc.assistant._watch_interrupted())
+        await asyncio.sleep(0.2)                           # the old server writes its file late
+        svc.assistant._interrupted_file().write_text(json.dumps([{"conv_id": conv["id"], "workdir": None}]))
+        await asyncio.sleep(3.5)
+        t.cancel()
+    old = (am.RESUME_WATCH_S, am.DRAFT_GRACE_S)
+    am.RESUME_WATCH_S, am.DRAFT_GRACE_S = 30, 0
+    try:
+        asyncio.run(go())
+    finally:
+        am.RESUME_WATCH_S, am.DRAFT_GRACE_S = old
+    assert seen and seen[0]["conv_id"] == conv["id"]

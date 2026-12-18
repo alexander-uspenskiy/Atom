@@ -188,7 +188,7 @@ class VariableIn(BaseModel):
     domains: list[str] = []
 
 
-VERSION = "0.37.4"
+VERSION = "0.37.5"
 DIST = ROOT / "web" / "dist"
 
 

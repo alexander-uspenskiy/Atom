@@ -137,6 +137,9 @@ IMAGE_CAN_CREATE = ("You can create images with generate_image: write a concrete
                     "illustrious and cyberrealistic need tag-style prompts: load the image-tag-prompts skill before using them.")
 ACT_TOOLS = {"run_command", "run_agent", "generate_image", "save_project_notes"} | _files.WRITE_TOOLS                   # side effects outside the dashboard config
 APPROVAL_TIMEOUT_S = 600
+RESUME_WATCH_S = 90          # how long a new server looks for turns the old one left behind
+DRAFT_GRACE_S = 30           # ...and waits before recovering draft replies the old server did not save
+DRAFT_EVERY_S = 10
 
 
 def _act_tool(name: str, mcp_tools: dict) -> bool:
@@ -339,15 +342,60 @@ class Assistant:
         await asyncio.gather(*(t.task for _, t in turns), return_exceptions=True)
 
     def resume_interrupted(self) -> None:
-        """After a restart, continue the chat turns that the previous server process interrupted."""
-        f = self._interrupted_file()
+        """After a restart, continue the chat turns that the previous server process interrupted.
+
+        launchd starts the new server while the old one is still shutting down, and the old one writes its
+        interrupted-turns file last, so look for the file for a while instead of once."""
+        self._watch = asyncio.create_task(self._watch_interrupted())
+
+    async def _watch_interrupted(self) -> None:
+        start = time.monotonic()
+        drafts_done = False
+        while time.monotonic() - start < RESUME_WATCH_S:
+            f = self._interrupted_file()
+            try:
+                items = json.loads(f.read_text())
+                f.unlink()
+            except (OSError, ValueError):
+                items = []
+            if items:
+                await self._resume_all(items)
+            if not drafts_done and time.monotonic() - start >= DRAFT_GRACE_S:
+                drafts_done = True              # the old server has had time to save its own partial replies
+                self._recover_drafts()
+            await asyncio.sleep(3)
+
+    # Partial replies: a turn can run for many minutes, so what the model has generated so far is kept in a small
+    # draft file every few seconds. A clean finish or cancel removes it; a hard kill leaves it to be recovered.
+    def _draft_file(self, conv_id: str):
+        return self.svc.settings.effective().data_dir / "chat_drafts" / f"{conv_id}.json"
+
+    def _save_draft(self, conv_id: str, acc: dict) -> None:
         try:
-            items = json.loads(f.read_text())
-            f.unlink()
-        except (OSError, ValueError):
-            return
-        if items:
-            asyncio.create_task(self._resume_all(items))
+            f = self._draft_file(conv_id)
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps({"content": acc["content"], "reasoning": acc["reasoning"]}))
+        except OSError:
+            log.exception("could not save chat draft")
+
+    def _drop_draft(self, conv_id: str) -> None:
+        self._draft_file(conv_id).unlink(missing_ok=True)
+
+    def _recover_drafts(self) -> None:
+        d = self.svc.settings.effective().data_dir / "chat_drafts"
+        for f in sorted(d.glob("*.json")) if d.is_dir() else []:
+            cid = f.stem
+            try:
+                if cid in self.live and not self.live[cid].done:
+                    continue
+                draft = json.loads(f.read_text())
+                f.unlink()
+                if self.svc.conversations.exists(cid) and (draft.get("content", "").strip() or draft.get("reasoning", "").strip()):
+                    self.svc.conversations.append(cid, "assistant", draft.get("content", "").rstrip() + "\n\n_(interrupted: server restarted)_",
+                                                  reasoning=draft.get("reasoning") or None)
+                    log.info("recovered a partial reply for %s", cid)
+            except (OSError, ValueError):
+                log.exception("could not recover chat draft %s", f)
 
     async def _resume_all(self, items: list[dict]) -> None:
         await asyncio.sleep(5)                       # let the model server and connectors come up
@@ -978,6 +1026,7 @@ class Assistant:
                 buf = {"content": "", "reasoning": ""}
                 acc = {"content": "", "reasoning": ""}
                 last = time.monotonic()
+                draft_at = [last]
                 await events.put({"type": "message_start"})
                 if rec:
                     rec.llm_start()
@@ -995,6 +1044,9 @@ class Assistant:
                     if time.monotonic() - last >= 0.05:
                         await flush()
                         last = time.monotonic()
+                    if time.monotonic() - draft_at[0] >= DRAFT_EVERY_S:
+                        draft_at[0] = time.monotonic()
+                        self._save_draft(conv_id, acc)
 
                 eff = svc.settings.effective()
                 res = await svc.llm.chat(messages, tools=tools, think=think, effort=effort, slot=eff.chat_slot,
@@ -1022,6 +1074,7 @@ class Assistant:
                     rec.llm(stats, think, res.content or "", calls)
                 msg = svc.conversations.append(conv_id, "assistant", res.content, reasoning=res.reasoning or None,
                                                tool_calls=calls or None, stats=stats)
+                self._drop_draft(conv_id)
                 await events.put({"type": "message_end", "message": msg})
                 if not res.tool_calls:
                     break
@@ -1065,6 +1118,7 @@ class Assistant:
                 svc.conversations.append(conv_id, "assistant",
                                          "_(interrupted: server restarted before the model replied)_" if self.closing
                                          else "_(stopped before the model replied)_")
+            self._drop_draft(conv_id)
             raise
         except LLMError as e:
             await events.put({"type": "error", "detail": str(e)})
