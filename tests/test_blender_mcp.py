@@ -1,5 +1,6 @@
 """Headless Blender MCP server: runs the real server over stdio (skipped when Blender is not installed)."""
 import asyncio
+import json
 import os
 import shutil
 import sys
@@ -40,7 +41,40 @@ def test_blender_mcp_roundtrip(tmp_path):
             assert (tmp_path / "r.png").exists(), out
             out = _text(await s.call_tool("convert", {"input": "s.blend", "output": "s.glb"}))
             assert (tmp_path / "s.glb").exists(), out
+            other = tmp_path / "proj"
+            other.mkdir()
+            out = _text(await s.call_tool("run_python", {"code": "print('hi')", "save_as": "p.blend", "workdir": str(other)}))
+            assert (other / "p.blend").exists() and not (tmp_path / "p.blend").exists(), out
             bad = await s.call_tool("run_python", {"code": "x", "blend_file": "../etc"})
             assert bad.is_error
+
+    asyncio.run(go())
+
+
+def test_mcp_manager_injects_project_workdir_and_hides_it(tmp_path):
+    from atom.config import Settings
+    from atom.mcp import McpManager
+    from atom.tools import ToolContext
+
+    async def go():
+        cfg = tmp_path / "mcp.json"
+        cfg.write_text(json.dumps({"mcpServers": {"blender": {"command": sys.executable, "args": ["-m", "atom.blender_mcp"],
+                       "cwd": str(Path(__file__).resolve().parent.parent), "env": {"ATOM_BLENDER_BIN": BLENDER,
+                       "ATOM_BLENDER_DIR": str(tmp_path / "default")}}}}))
+        m = McpManager(cfg)
+        await m.start()
+        try:
+            spec = m.tools["mcp_blender_run_python"]
+            assert "workdir" not in spec.properties and "workdir" not in spec.required
+            s = Settings(data_dir=tmp_path / "data")
+            proj = tmp_path / "project"
+            proj.mkdir()
+            out = await spec.handler(ToolContext(session=None, llm=None, settings=s, workdir=str(proj)),
+                                     {"code": "print('x')", "save_as": "a.blend"})
+            assert (proj / "a.blend").exists(), out.text
+            out = await spec.handler(ToolContext(session=None, llm=None, settings=s), {"code": "print('x')", "save_as": "b.blend"})
+            assert (tmp_path / "data" / "workspace" / "b.blend").exists(), out.text      # no project: default folder
+        finally:
+            await m.shutdown()
 
     asyncio.run(go())

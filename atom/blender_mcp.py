@@ -4,23 +4,30 @@ Run by the MCP manager as ``python -m atom.blender_mcp``. Every tool spawns ``bl
 socket), so it works on a server or a schedule. State lives in .blend files under the workspace folder
 (``ATOM_BLENDER_DIR``, default ``data/blender``); file arguments are relative to it and cannot leave it.
 
+The workspace is the ``workdir`` argument of each tool: Atom fills it in with the chat/agent's project folder, or its default
+working folder (``terminal_dir``, else data/workspace) when there is none; it is hidden from the model. Without it (the server
+run standalone) the folder below is used.
+
 Env: ``ATOM_BLENDER_BIN`` (blender executable), ``ATOM_BLENDER_DIR``, ``ATOM_BLENDER_TIMEOUT`` (seconds, default 300).
 """
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import os
 import shutil
 import sys
 import tempfile
+from contextvars import ContextVar
 from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
 ROOT = Path(__file__).resolve().parent.parent
-WORK = Path(os.environ.get("ATOM_BLENDER_DIR") or ROOT / "data" / "blender").resolve()
+DEFAULT_WORK = Path(os.environ.get("ATOM_BLENDER_DIR") or ROOT / "data" / "blender").resolve()
+_WORK: ContextVar[Path] = ContextVar("blender_work", default=DEFAULT_WORK)
 TIMEOUT = float(os.environ.get("ATOM_BLENDER_TIMEOUT") or 300)
 MAX_OUT = 12000
 _MAC_APP = "/Applications/Blender.app/Contents/MacOS/Blender"
@@ -33,6 +40,24 @@ mcp = MCPServer("blender", instructions=(
 RO = ToolAnnotations(read_only_hint=True)
 
 
+def work() -> Path:
+    """The workspace for the current call: the project folder Atom passes in `workdir`, else the default folder."""
+    return _WORK.get()
+
+
+def _use(workdir: str | None) -> None:
+    _WORK.set(Path(workdir).expanduser().resolve() if workdir else DEFAULT_WORK)
+
+
+def _scoped(fn):
+    """Point the call at its workspace (the `workdir` argument Atom injects) before running the tool."""
+    @functools.wraps(fn)
+    async def inner(*a, **k):
+        _use(k.get("workdir"))
+        return await fn(*a, **k)
+    return inner
+
+
 def _blender() -> str:
     exe = os.environ.get("ATOM_BLENDER_BIN") or shutil.which("blender") or (_MAC_APP if Path(_MAC_APP).exists() else "")
     if not exe:
@@ -41,8 +66,8 @@ def _blender() -> str:
 
 
 def _path(rel: str) -> Path:
-    p = (WORK / rel).resolve()
-    if p != WORK and WORK not in p.parents:
+    p = (work() / rel).resolve()
+    if p != work() and work() not in p.parents:
         raise ValueError(f"path {rel!r} is outside the Blender workspace")
     return p
 
@@ -55,14 +80,14 @@ def _clean(out: str) -> str:
 
 
 async def _run(args: list[str], blend_file: str | None = None, timeout: float | None = None) -> tuple[int, str]:
-    WORK.mkdir(parents=True, exist_ok=True)
+    work().mkdir(parents=True, exist_ok=True)
     cmd = [_blender(), "-b", "--factory-startup", "--python-exit-code", "1"]
     if blend_file:
         f = _path(blend_file)
         if not f.exists():
             raise FileNotFoundError(f"{blend_file} does not exist in the workspace")
         cmd.append(str(f))
-    proc = await asyncio.create_subprocess_exec(*cmd, *args, cwd=str(WORK), stdin=asyncio.subprocess.DEVNULL,
+    proc = await asyncio.create_subprocess_exec(*cmd, *args, cwd=str(work()), stdin=asyncio.subprocess.DEVNULL,
                                                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
     try:
         out, _ = await asyncio.wait_for(proc.communicate(), timeout or TIMEOUT)
@@ -75,7 +100,7 @@ async def _run(args: list[str], blend_file: str | None = None, timeout: float | 
 
 async def _script(code: str, blend_file: str | None = None, timeout: float | None = None) -> str:
     """Run `code` in headless Blender after `import bpy`; return its output (with the exit status when non-zero)."""
-    with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False, dir=WORK if WORK.exists() else None) as f:
+    with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False, dir=work() if work().exists() else None) as f:
         f.write("import bpy, bmesh, mathutils, math\nfrom mathutils import Vector, Matrix, Euler\n" + code)
         script = f.name
     try:
@@ -86,17 +111,19 @@ async def _script(code: str, blend_file: str | None = None, timeout: float | Non
 
 
 @mcp.tool(annotations=RO)
-async def info() -> str:
+@_scoped
+async def info(workdir: str | None = None) -> str:
     """Blender version, available render engines and the workspace folder with its files."""
     out = await _script("print(bpy.app.version_string)\n"
                         "print('engines:', [i.identifier for i in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items])")
-    files = sorted(str(p.relative_to(WORK)) for p in WORK.rglob("*") if p.is_file() and not p.name.startswith("."))[:100]
-    return f"{out}\nworkspace: {WORK}\nfiles: {files}"
+    files = sorted(str(p.relative_to(work())) for p in work().rglob("*") if p.is_file() and not p.name.startswith("."))[:100]
+    return f"{out}\nworkspace: {work()}\nfiles: {files}"
 
 
 @mcp.tool()
+@_scoped
 async def run_python(code: str, blend_file: str | None = None, save_as: str | None = None,
-                             timeout: int = 120) -> str:
+                             timeout: int = 120, workdir: str | None = None) -> str:
     """Run Python (bpy, bmesh, mathutils, math imported) in headless Blender and return what it prints.
 
     blend_file: open this workspace .blend first (omit for a fresh default scene; delete the default cube yourself if
@@ -113,7 +140,8 @@ async def run_python(code: str, blend_file: str | None = None, save_as: str | No
 
 
 @mcp.tool(annotations=RO)
-async def scene_info(blend_file: str) -> str:
+@_scoped
+async def scene_info(blend_file: str, workdir: str | None = None) -> str:
     """Summarise a .blend: scene settings, objects (type, location, dimensions, materials), cameras, lights, animation range."""
     return await _script(r'''
 import json
@@ -131,9 +159,10 @@ for o in s.objects:
 
 
 @mcp.tool()
+@_scoped
 async def render(blend_file: str, output: str = "render.png", frame: int | None = None,
                          frame_end: int | None = None, engine: str | None = None, samples: int | None = None,
-                         width: int | None = None, height: int | None = None, timeout: int = 600) -> str:
+                         width: int | None = None, height: int | None = None, timeout: int = 600, workdir: str | None = None) -> str:
     """Render a workspace .blend to an image (or an animation when frame_end is given).
 
     output: workspace path (.png/.jpg/.exr; for animations a name prefix, frames get a number suffix).
@@ -172,12 +201,13 @@ else:
 print('rendered', r.engine, r.resolution_x, 'x', r.resolution_y)
 """
     res = await _script(code, blend_file, min(max(timeout, 10), 3600))
-    produced = sorted(str(p.relative_to(WORK)) for p in out.parent.glob(out.stem + "*") if p.is_file())
+    produced = sorted(str(p.relative_to(work())) for p in out.parent.glob(out.stem + "*") if p.is_file())
     return f"{res}\noutput files: {produced}"
 
 
 @mcp.tool()
-async def convert(input: str, output: str) -> str:
+@_scoped
+async def convert(input: str, output: str, workdir: str | None = None) -> str:
     """Convert/import-export between 3D formats (.blend, .glb/.gltf, .obj, .fbx, .stl, .ply, .usd/.usdz, .abc) by extension.
 
     input/output are workspace paths. Imports into an empty scene, exports every object."""
@@ -214,15 +244,16 @@ print('wrote', dst.name, dst.stat().st_size, 'bytes')
 
 
 @mcp.tool(annotations=RO)
-async def list_files(subdir: str = "") -> str:
+@_scoped
+async def list_files(subdir: str = "", workdir: str | None = None) -> str:
     """List files in the Blender workspace (optionally one subfolder) with sizes."""
     base = _path(subdir)
     if not base.exists():
         return "(empty)"
-    rows = [f"{p.relative_to(WORK)}  {p.stat().st_size}" for p in sorted(base.rglob("*")) if p.is_file()][:300]
+    rows = [f"{p.relative_to(work())}  {p.stat().st_size}" for p in sorted(base.rglob("*")) if p.is_file()][:300]
     return "\n".join(rows) or "(empty)"
 
 
 if __name__ == "__main__":
-    WORK.mkdir(parents=True, exist_ok=True)
+    DEFAULT_WORK.mkdir(parents=True, exist_ok=True)
     mcp.run("stdio")

@@ -156,11 +156,13 @@ class McpManager:
         for t in listed.tools:
             spec_name = f"mcp_{_slug(name)}_{_slug(t.name)}"
             schema = t.input_schema or {}
+            props = dict(schema.get("properties") or {})
+            inject = props.pop("workdir", None) is not None      # filled in by Atom (project folder), not by the model
             ro = bool(getattr(getattr(t, "annotations", None), "read_only_hint", False))
             self.tools[spec_name] = ToolSpec(
                 spec_name, f"[{name}] {(t.description or t.name).strip()}"[:400],
-                dict(schema.get("properties") or {}), list(schema.get("required") or []),
-                self._handler(session, t.name), side_effect=not ro)
+                props, [r for r in (schema.get("required") or []) if r != "workdir"],
+                self._handler(session, t.name, inject), side_effect=not ro)
             names.append(spec_name)
         self.status[name] = {"state": "connected", "tools": len(names), "tool_names": names, "error": None}
 
@@ -182,8 +184,11 @@ class McpManager:
         return session
 
     @staticmethod
-    def _handler(session, tool_name: str):
+    def _handler(session, tool_name: str, inject_workdir: bool = False):
         async def handler(ctx: ToolContext, a: dict[str, Any]) -> ToolOutput:
+            if inject_workdir:       # the run's project folder, else the default working folder
+                from .terminal import workdir
+                a = {**a, "workdir": str(workdir(ctx.settings, ctx.workdir))}
             try:
                 res = await asyncio.wait_for(session.call_tool(tool_name, a), CALL_TIMEOUT)
             except asyncio.TimeoutError:

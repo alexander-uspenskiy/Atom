@@ -649,7 +649,7 @@ class Assistant:
                                                 conversation_id=conv_id, force_pending=mode == "manual")
         elif name in svc.mcp.tools:
             from .tools import ToolContext
-            out = await svc.mcp.tools[name].handler(ToolContext(session=None, llm=svc.llm, settings=eff), a)
+            out = await svc.mcp.tools[name].handler(ToolContext(session=None, llm=svc.llm, settings=eff, workdir=workdir), a)
             return out.text, {}
         else:
             raise Invalid(f"unknown tool '{name}'")

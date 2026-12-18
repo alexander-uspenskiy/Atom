@@ -12,7 +12,9 @@ created_by: atom
 
 Tools: `mcp_blender_info`, `mcp_blender_run_python`, `mcp_blender_scene_info`, `mcp_blender_render`,
 `mcp_blender_convert`, `mcp_blender_list_files`. Every call is a **fresh Blender process**: nothing survives unless it
-is saved in a `.blend`. Paths are relative to the Blender workspace (`data/blender`).
+is saved in a `.blend`. Paths are relative to the Blender workspace, which is the project folder of this chat/agent (or Atom's default working
+folder when there is no project). It is the same folder `run_command` and the file tools use, so `.blend` files and renders
+sit next to the project's other files. Never pass a folder yourself.
 
 ## Workflow
 1. `info` once (version, engines, existing files).
