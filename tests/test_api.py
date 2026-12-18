@@ -711,6 +711,7 @@ def test_chat_compacts_into_rolling_summary(client, fake):
     assert len(data["messages"]) == 4                                           # nothing is deleted
     ctx = client.get(f"/api/conversations/{conv['id']}/context").json()
     assert ctx["exact"] is False and ctx["summarised_messages"] == 2 and ctx["used"] < 20000   # ring drops
+    fake.push({"content": "three"})            # the fake's default reply is a tool call, which would loop to the round cap
     read_sse(client, "POST", url, {"content": "third"})
     prompt = fake.calls[-1]["messages"]
     assert "SUMMARY TEXT" in prompt[0]["content"]
@@ -881,3 +882,18 @@ def test_resume_watcher_picks_up_a_file_written_after_startup(client, svc, fake)
     finally:
         am.RESUME_WATCH_S, am.DRAFT_GRACE_S = old
     assert seen and seen[0]["conv_id"] == conv["id"]
+
+
+def test_chat_turn_that_hits_the_round_cap_says_so(client, fake):
+    client.put("/api/settings", json={"values": {"chat_max_rounds": 3}})
+    conv = client.post("/api/conversations", json={}).json()
+    fake.push(*[{"calls": [("get_current_time", {})]} for _ in range(5)])
+    ev = read_sse(client, "POST", f"/api/conversations/{conv['id']}/messages", {"content": "go", "thinking": False})
+    assert len(fake.calls) == 3 and ev[-1]["type"] == "done"
+    last = client.get(f"/api/conversations/{conv['id']}").json()["messages"][-1]
+    assert last["role"] == "assistant" and "Paused after 3 tool rounds" in last["content"]
+    # a normal turn that finishes in time has no such note
+    client.put("/api/settings", json={"values": {"chat_max_rounds": 24}})
+    fake.push({"content": "hello"})
+    read_sse(client, "POST", f"/api/conversations/{conv['id']}/messages", {"content": "hi", "thinking": False})
+    assert client.get(f"/api/conversations/{conv['id']}").json()["messages"][-1]["content"] == "hello"

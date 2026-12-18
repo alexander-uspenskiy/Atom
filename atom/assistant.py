@@ -1020,7 +1020,8 @@ class Assistant:
         acc = {"content": "", "reasoning": ""}            # everything streamed in the current model call
         st = {"compacting": False}
         try:
-            for _ in range(6):
+            max_rounds = max(1, int(svc.settings.effective().chat_max_rounds))
+            for rnd in range(max_rounds):
                 await self._auto_compact(conv_id, think, effort, events, st, GUARD_AT, workdir, mode)   # would it fit?
                 messages = self._history(conv_id, can_send_images, workdir, mode)
                 buf = {"content": "", "reasoning": ""}
@@ -1102,6 +1103,14 @@ class Assistant:
                                                     action_id=extras.get("action_id"), run_id=extras.get("run_id"))
                     await events.put({"type": "tool_result", "id": c.id, "name": c.name, "ok": ok, "result": text[:4000],
                                       "message_id": tmsg["id"]})
+            else:
+                # Every round ended in tool calls and the cap was reached: say so instead of stopping silently.
+                note = (f"Paused after {max_rounds} tool rounds in this turn. Send 'continue' to keep going "
+                        f"(the limit is the setting 'Max tool rounds per chat turn').")
+                svc.conversations.append(conv_id, "assistant", note)
+                await events.put({"type": "message_start"})
+                await events.put({"type": "token", "channel": "content", "text": note})
+                await events.put({"type": "message_end", "message": svc.conversations.get(conv_id)["messages"][-1]})
             await self._auto_compact(conv_id, think, effort, events, st, svc.settings.effective().chat_compact_at,
                                      workdir, mode)           # while the user reads the reply
             await events.put({"type": "done"})

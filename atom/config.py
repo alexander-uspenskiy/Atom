@@ -71,6 +71,7 @@ class Settings(BaseSettings):
     max_steps: int = 76              # was 38 (+100%)
     max_wall_s: int = 2700           # was 1350 (+100%)
     ctx_per_slot: int = 32768
+    chat_max_rounds: int = 24         # model calls (tool rounds) per chat turn before it pauses and asks to continue
     chat_compact_at: float = 0.75    # summarise a chat once it fills this share of its prompt budget
     compact_at_tokens: int = 20000   # compact history once the prompt grows past this
     max_observation_tokens: int = 1500

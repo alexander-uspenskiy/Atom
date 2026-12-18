@@ -41,6 +41,9 @@ SCHEMA: list[dict[str, Any]] = [
     {"key": "compact_at_tokens", "label": "Compact history at (tokens)", "group": "Agent limits", "type": "number",
      "min": 4000, "max": 30000, "step": 500,
      "help": "When the prompt grows past this, history is summarised (one slow re-read of the prompt)."},
+    {"key": "chat_max_rounds", "label": "Max tool rounds per chat turn", "group": "Agent limits", "type": "number",
+     "min": 3, "max": 200, "step": 1,
+     "help": "A chat turn pauses after this many model calls (each tool use is one) and says so; send 'continue' to go on."},
     {"key": "chat_compact_at", "label": "Summarise chats at (context %)", "group": "Agent limits", "type": "slider",
      "min": 0.3, "max": 0.95, "step": 0.05,
      "help": "When a chat fills this share of its context budget, old tool output is dropped and older messages are "

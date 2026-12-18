@@ -40,7 +40,7 @@ The UI MUST render the settings form generically from `schema` (grouped by `grou
 Keys: `llm_base_url`, `llm_model`, `temperature`, `top_p`, `top_k`, `presence_penalty`,
 `agent_thinking` (off|auto|on), `agent_effort` (low|medium|xhigh), `chat_thinking` (boolean),
 `chat_effort`, `max_steps`, `max_wall_s`, `compact_at_tokens`, `max_observation_tokens`, `max_read_tokens`,
-`chat_compact_at`, `llm_profile`, `headless`, `live_screenshots`, `agent_vision`, `max_concurrent_runs`, `auto_approve_assistant_actions`, `memory_inject_k`,
+`chat_compact_at`, `chat_max_rounds`, `llm_profile`, `headless`, `live_screenshots`, `agent_vision`, `max_concurrent_runs`, `auto_approve_assistant_actions`, `memory_inject_k`,
 `timezone`.
 
 ### PUT /api/settings   body `{"values": {"temperature": 0.7}}` → same shape as GET. Unknown keys → 422.
