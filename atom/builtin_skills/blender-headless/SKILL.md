@@ -19,7 +19,7 @@ sit next to the project's other files. Never pass a folder yourself.
 ## Workflow
 1. `info` once (version, engines, existing files).
 2. Build in **several small scripts**, not one huge one. First script: clear the scene and start the file
-   (`save_as="ship.blend"`). Later scripts: `blend_file="ship.blend", save_as="ship.blend"` to add a part.
+   (`save_as="description.blend"`). Later scripts: `blend_file="description.blend", save_as="description.blend"` to add a part.
 3. After each part: `scene_info` (names, dimensions, positions) to check it, not guesses.
 4. Add camera + lights + world, then `render` a quick preview (`engine="BLENDER_WORKBENCH"`, 640x360).
 5. Look at the picture if you can (images are returned as files in the workspace); fix, repeat.
@@ -66,7 +66,7 @@ Panel detail: build one small box, then copy it many times with `obj.copy()` + `
 ## Detail ladder (for "highly detailed")
 Primary shapes, then secondary (panels, vents, trim, recesses via Boolean difference), then tertiary (rivets, antennas,
 greebles with a seeded random), then materials (varied roughness, a darker "dirt" colour on recesses), then lighting, then render.
-Do not copy a protected, branded design; make an original with its own name, shapes and colours.
+
 
 ## Limits
 Calls time out (`timeout` argument, default 120 s for scripts, 600 s for renders). Cycles final renders are slow on CPU:
