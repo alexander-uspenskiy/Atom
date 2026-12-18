@@ -108,7 +108,7 @@ through the browser) and `build_tools`, and `register()` it; the UI form is gene
 Agents can use tools from MCP servers. Put them in `data/mcp.json` (standard `mcpServers` format; stdio via
 `command`/`args`/`env`, or remote via `url`/`headers`; `"disabled": true` skips one), then restart or
 `POST /api/mcp/reload`. Status: `GET /api/mcp`. Tools appear as `mcp_<server>_<tool>` in `/api/tools` and agent
-tool pickers; results are wrapped as untrusted data. Tools without a read-only hint are flagged `side_effect`.
+tool pickers; results are wrapped as untrusted data. Tools without a read-only hint are flagged `side_effect`. The chat assistant can call them too (Plan mode blocks side-effect ones; Manual mode asks for approval).
 
 **Blender (built in, headless):** when Blender is installed Atom offers a `blender` MCP server (`atom/blender_mcp.py`; each
 call runs `blender -b`, so it works on schedules and servers). Tools: `mcp_blender_run_python`, `_scene_info`, `_render`,

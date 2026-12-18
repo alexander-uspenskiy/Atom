@@ -665,6 +665,29 @@ def test_builtin_blender_skill_is_listed_and_read_only(client):
     assert client.delete("/api/skills/blender-headless").status_code == 422
 
 
+def _fake_mcp_tool(svc, name, side_effect):
+    from atom.tools import ToolOutput, ToolSpec
+
+    async def handler(ctx, a):
+        return ToolOutput("rendered " + a["file"])
+    svc.mcp.tools[name] = ToolSpec(name, "[blender] x", {"file": {"type": "string"}}, ["file"], handler, side_effect=side_effect)
+
+
+def test_chat_can_call_mcp_tools(client, svc, fake):
+    _fake_mcp_tool(svc, "mcp_blender_render", True)
+    _fake_mcp_tool(svc, "mcp_blender_scene_info", False)
+    conv = client.post("/api/conversations", json={}).json()
+    url = f"/api/conversations/{conv['id']}/messages"
+    fake.push({"calls": [("mcp_blender_render", {"file": "a.blend"})]}, {"content": "done"})
+    ev = read_sse(client, "POST", url, {"content": "render it", "thinking": False})
+    assert "mcp_blender_render" in fake.calls[0]["tools"]
+    assert next(e for e in ev if e["type"] == "tool_result")["result"] == "rendered a.blend"
+    # plan mode is read-only: side-effect MCP tools are neither offered nor run, read-only ones stay
+    fake.push({"content": "plan"})
+    read_sse(client, "POST", url, {"content": "plan it", "thinking": False, "mode": "plan"})
+    assert "mcp_blender_render" not in fake.calls[-1]["tools"] and "mcp_blender_scene_info" in fake.calls[-1]["tools"]
+
+
 def test_reply_budget():
     from atom.assistant import reply_budget
     assert reply_budget("xhigh", True) == 50000 and reply_budget("xhigh", False) == 1500

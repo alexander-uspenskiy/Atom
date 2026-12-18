@@ -137,6 +137,11 @@ IMAGE_CAN_CREATE = ("You can create images with generate_image: write a concrete
                     "illustrious and cyberrealistic need tag-style prompts: load the image-tag-prompts skill before using them.")
 ACT_TOOLS = {"run_command", "run_agent", "generate_image", "save_project_notes"} | _files.WRITE_TOOLS                   # side effects outside the dashboard config
 APPROVAL_TIMEOUT_S = 600
+
+
+def _act_tool(name: str, mcp_tools: dict) -> bool:
+    """Tools with side effects outside the dashboard config: the built-in ones and MCP tools not marked read-only."""
+    return name in ACT_TOOLS or (name in mcp_tools and mcp_tools[name].side_effect)
 MODE_PROMPTS = {
     "manual": ("Mode: MANUAL. The user approves each shell command and each agent run before it executes; a denied "
                "call comes back as an error, so do not retry it, ask what they would prefer instead."),
@@ -422,10 +427,10 @@ class Assistant:
                     return ("Blocked: Plan mode only allows simple read-only commands (ls, cat, grep, git status/log/diff...). "
                             "Describe the command in your plan instead.")
                 return None
-            if name in ACT_TOOLS or name.startswith("propose_"):
+            if _act_tool(name, self.svc.mcp.tools) or name.startswith("propose_"):
                 return f"Blocked: Plan mode is read-only, so {name} is not available. Put it in your plan instead."
             return None
-        if mode == "manual" and name in ACT_TOOLS:
+        if mode == "manual" and _act_tool(name, self.svc.mcp.tools):
             if not can_approve:
                 return f"Blocked: {name} needs the user's approval, and this channel cannot ask for it."
             fut = asyncio.get_running_loop().create_future()
@@ -642,6 +647,10 @@ class Assistant:
                        "source": "assistant"}
             action = await svc.executor.propose("save_memory", f"Remember: {str(a['content'])[:120]}", payload,
                                                 conversation_id=conv_id, force_pending=mode == "manual")
+        elif name in svc.mcp.tools:
+            from .tools import ToolContext
+            out = await svc.mcp.tools[name].handler(ToolContext(session=None, llm=svc.llm, settings=eff), a)
+            return out.text, {}
         else:
             raise Invalid(f"unknown tool '{name}'")
         await events.put({"type": "action_proposed", "action": action})
@@ -947,6 +956,7 @@ class Assistant:
             tools.extend(FILE_SPECS)
         if include_disabled or self.svc.settings.effective().imagegen_enabled:
             tools.append(GENERATE_IMAGE)
+        tools.extend(t.schema() for t in self.svc.mcp.tools.values())      # MCP servers (e.g. headless Blender)
         return tools
 
     async def _loop(self, conv_id: str, think: bool, effort: str, events: asyncio.Queue,
@@ -955,7 +965,8 @@ class Assistant:
         svc = self.svc
         tools = self.tool_specs(can_send_images)
         if mode == "plan":          # don't even offer tools that cannot run in Plan mode
-            tools = [x for x in tools if x["function"]["name"] not in ACT_TOOLS - {"run_command"}
+            mcp_act = {n for n, t in svc.mcp.tools.items() if t.side_effect}
+            tools = [x for x in tools if x["function"]["name"] not in (ACT_TOOLS | mcp_act) - {"run_command"}
                      and not x["function"]["name"].startswith("propose_")]
         names = {t["function"]["name"] for t in tools}
         acc = {"content": "", "reasoning": ""}            # everything streamed in the current model call
