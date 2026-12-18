@@ -8,7 +8,7 @@ slot 2 (`chat_slot`), so that is the hard ceiling for a chat.
 | Quantity | Source |
 |---|---|
 | `limit` | `n_ctx` of the chat slot from llama-server `/slots` (authoritative); falls back to setting `ctx_per_slot` |
-| `reserve` | the reply budget (`max_tokens`): 1500 non-thinking; 3000 / 5000 / 8000 for thinking low / medium / xhigh. It must fit in the same window |
+| `reserve` | the reply budget (`max_tokens`): 1500 non-thinking; 3000 / 5000 / 50000 for thinking low / medium / xhigh. It must fit in the same window |
 | `budget` | `limit - reserve` = the most prompt we can send safely (~31 k non-thinking, ~24 k at xhigh) |
 | `used` | exact: newest call's `prompt_tokens + completion_tokens` (server count, includes system prompt, tools, skills, pinned memories, images) **plus** a chars/4 estimate for messages added since (tool results, the unsent turn). Before any call: chars/4 over the rebuilt prompt |
 | ring % | `used / budget` (amber >= 70 %, red >= 90 %) |

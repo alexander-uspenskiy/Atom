@@ -172,6 +172,13 @@ def _est_msg(m: dict) -> int:
     return int(n + len(json.dumps(m.get("tool_calls") or "")) / 3.5) + 8
 
 
+REPLY_TOKENS = {"low": 3000, "medium": 5000, "xhigh": 50000}     # completion cap per chat model call when thinking
+
+
+def reply_budget(effort: str, think: bool) -> int:
+    return REPLY_TOKENS.get(effort, 3000) if think else 1500
+
+
 class TurnRun:
     """Records one chat turn as a row in Runs (steps = model calls and tool calls), like an agent run."""
 
@@ -766,7 +773,7 @@ class Assistant:
         eff = svc.settings.effective()
         think = eff.chat_thinking if think is None else think
         effort = effort or eff.chat_effort
-        reserve = {"low": 3000, "medium": 5000, "xhigh": 8000}.get(effort, 3000) if think else 1500
+        reserve = reply_budget(effort, think)
         limit, source = eff.ctx_per_slot, "settings"
         try:
             slot = next((x for x in await svc.llm.slots() if x["id"] == eff.chat_slot and x.get("n_ctx")), None)
@@ -980,7 +987,7 @@ class Assistant:
 
                 eff = svc.settings.effective()
                 res = await svc.llm.chat(messages, tools=tools, think=think, effort=effort, slot=eff.chat_slot,
-                                         max_tokens={"low": 3000, "medium": 5000, "xhigh": 8000}[effort] if think else 1500,
+                                         max_tokens=reply_budget(effort, think),
                                          on_delta=on_delta)
                 await flush()
                 stats = {"prompt_tokens": res.prompt_tokens, "cached_tokens": res.cached_tokens,
@@ -988,6 +995,17 @@ class Assistant:
                          "llm_seconds": round(res.seconds, 2), "decode_tps": round(res.decode_tps, 1),
                          "prefill_tps": round(res.prefill_tps, 1), "think": think}
                 await events.put({"type": "llm_end", **stats})
+                if res.finish_reason == "length" and not res.tool_calls and not (res.content or "").strip():
+                    # Cut off while still thinking: nothing to show and no tool call. Retry once without thinking
+                    # (keeping the reasoning would just be cut off again); if that is cut off too, say so.
+                    if think:
+                        think = False
+                        await events.put({"type": "token", "channel": "reasoning",
+                                          "text": "\n[Ran out of tokens while thinking; retrying without thinking.]\n"})
+                        continue
+                    res.content = ("I ran out of tokens before I could answer. Please try again, ask for a smaller "
+                                   "step, or lower the effort.")
+                    await events.put({"type": "token", "channel": "content", "text": res.content})
                 calls = [{"id": c.id, "name": c.name, "arguments": c.arguments} for c in res.tool_calls]
                 if rec:
                     rec.llm(stats, think, res.content or "", calls)

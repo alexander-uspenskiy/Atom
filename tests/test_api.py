@@ -642,6 +642,27 @@ def test_conversation_context_usage(client, fake):
     assert client.get("/api/conversations/nope/context").status_code == 404
 
 
+def test_chat_reply_cut_off_while_thinking_retries_without_thinking(client, fake):
+    conv = client.post("/api/conversations", json={}).json()
+    url = f"/api/conversations/{conv['id']}/messages"
+    fake.push({"reasoning": "hmm " * 20, "finish": "length", "out": 50000}, {"content": "here is the answer"})
+    ev = read_sse(client, "POST", url, {"content": "hi", "thinking": True, "effort": "xhigh"})
+    assert [c["think"] for c in fake.calls] == [True, False]
+    assert ev[-1]["type"] == "done"
+    msgs = client.get(f"/api/conversations/{conv['id']}").json()["messages"]
+    assert [m["role"] for m in msgs] == ["user", "assistant"] and msgs[-1]["content"] == "here is the answer"
+    # cut off again without thinking: the user gets a visible message, not an empty reply
+    fake.push({"finish": "length"})
+    read_sse(client, "POST", url, {"content": "again", "thinking": False})
+    last = client.get(f"/api/conversations/{conv['id']}").json()["messages"][-1]
+    assert "ran out of tokens" in last["content"]
+
+
+def test_reply_budget():
+    from atom.assistant import reply_budget
+    assert reply_budget("xhigh", True) == 50000 and reply_budget("xhigh", False) == 1500
+
+
 def test_chat_compacts_into_rolling_summary(client, fake):
     client.put("/api/settings", json={"values": {"chat_compact_at": 0.3}})
     conv = client.post("/api/conversations", json={}).json()

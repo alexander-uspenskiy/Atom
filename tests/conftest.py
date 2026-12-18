@@ -43,7 +43,7 @@ def _memory_keyring():
 
 class FakeLLM:
     """Replays scripted responses. Each script item is a dict:
-    {content, reasoning, calls: [(tool, args)], prompt, cached, out, delay}"""
+    {content, reasoning, calls: [(tool, args)], prompt, cached, out, delay, finish}"""
 
     def __init__(self, script: list[dict] | None = None):
         self.script = list(script or [])
@@ -93,7 +93,7 @@ class FakeLLM:
                    "predicted_ms": 1000.0 * out / 10, "prompt_per_second": (prompt - cached) / 0.5,
                    "predicted_per_second": 10.0}
         return LLM._build([content], [reasoning] if reasoning else [], raw,
-                          {"prompt_tokens": prompt, "completion_tokens": out}, timings, "stop", 1.0)
+                          {"prompt_tokens": prompt, "completion_tokens": out}, timings, item.get("finish", "stop"), 1.0)
 
 
 @pytest.fixture(scope="session")
