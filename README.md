@@ -110,6 +110,11 @@ Agents can use tools from MCP servers. Put them in `data/mcp.json` (standard `mc
 `POST /api/mcp/reload`. Status: `GET /api/mcp`. Tools appear as `mcp_<server>_<tool>` in `/api/tools` and agent
 tool pickers; results are wrapped as untrusted data. Tools without a read-only hint are flagged `side_effect`.
 
+**Blender (built in, headless):** when Blender is installed Atom offers a `blender` MCP server (`atom/blender_mcp.py`; each
+call runs `blender -b`, so it works on schedules and servers). Tools: `mcp_blender_run_python`, `_scene_info`, `_render`,
+`_convert`, `_info`, `_list_files`. Files live in `data/blender/` (`ATOM_BLENDER_DIR`); set `ATOM_BLENDER_BIN` for a
+non-standard install, or `{"blender": {"disabled": true}}` in `data/mcp.json` to turn it off.
+
 ## Layout
 
 ```

@@ -361,13 +361,13 @@ def test_mcp_server_crud(client, tmp_path):
     assert client.put("/api/mcp/servers/bad name", json={"command": "x"}).status_code in (404, 422)
     assert client.put("/api/mcp/servers/x", json={}).status_code == 422
     r = client.put("/api/mcp/servers/demo", json={"command": sys.executable, "args": [str(srv)]}).json()
-    s = r["servers"][0]
+    s = next(x for x in r["servers"] if x["name"] == "demo")
     assert s["name"] == "demo" and s["state"] == "connected" and s["tool_names"] == ["mcp_demo_ping"]
     assert "mcp_demo_ping" in [t["name"] for t in client.get("/api/tools").json()]
     r = client.put("/api/mcp/servers/demo", json={"command": sys.executable, "args": [str(srv)], "disabled": True}).json()
-    assert r["servers"][0]["state"] == "disabled"
+    assert next(x for x in r["servers"] if x["name"] == "demo")["state"] == "disabled"
     assert "mcp_demo_ping" not in [t["name"] for t in client.get("/api/tools").json()]
-    assert client.delete("/api/mcp/servers/demo").json()["servers"] == []
+    assert "demo" not in [x["name"] for x in client.delete("/api/mcp/servers/demo").json()["servers"]]
 
 
 # ---------------------------------------------------------------- variables

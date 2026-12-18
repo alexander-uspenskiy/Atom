@@ -14,7 +14,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
+import shutil
+import sys
 from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import Any
@@ -22,12 +25,24 @@ from typing import Any
 from .browser.session import ActionError
 from .tools import ToolContext, ToolOutput, ToolSpec, _truncate, _wrap
 
+ROOT = Path(__file__).resolve().parent.parent
 CONNECT_TIMEOUT = 30
 CALL_TIMEOUT = 100
 
 
 def _slug(s: str) -> str:
     return re.sub(r"[^a-zA-Z0-9]+", "_", s).strip("_").lower() or "x"
+
+
+def builtin_servers() -> dict[str, dict]:
+    """Servers Atom ships: headless Blender (atom/blender_mcp.py), offered when Blender is installed.
+    A same-named entry in mcp.json (e.g. ``{"blender": {"disabled": true}}``) replaces it."""
+    mac = "/Applications/Blender.app/Contents/MacOS/Blender"
+    exe = os.environ.get("ATOM_BLENDER_BIN") or shutil.which("blender") or (mac if Path(mac).exists() else "")
+    if not exe:
+        return {}
+    return {"blender": {"command": sys.executable, "args": ["-m", "atom.blender_mcp"], "cwd": str(ROOT),
+                        "env": {"ATOM_BLENDER_BIN": exe, "PATH": os.environ.get("PATH", "")}, "builtin": True}}
 
 
 class _Conn:
@@ -46,7 +61,11 @@ class McpManager:
         self._lock = asyncio.Lock()
 
     # ---- config file ----
-    def load_config(self) -> dict[str, dict]:
+    def load_config(self, builtin: bool = True) -> dict[str, dict]:
+        servers = self._read_file()
+        return {**builtin_servers(), **servers} if builtin else servers
+
+    def _read_file(self) -> dict[str, dict]:
         if not self.config_path.exists():
             return {}
         try:
@@ -81,7 +100,7 @@ class McpManager:
     async def set_server(self, name: str, cfg: dict) -> None:
         """Create or replace one server (persisted), reconnecting only that one."""
         async with self._lock:
-            servers = self.load_config()
+            servers = self.load_config(builtin=False)
             servers[name] = cfg
             self._write_config(servers)
             await self._stop_one(name)
@@ -89,7 +108,7 @@ class McpManager:
 
     async def remove_server(self, name: str) -> None:
         async with self._lock:
-            servers = self.load_config()
+            servers = self.load_config(builtin=False)
             servers.pop(name, None)
             self._write_config(servers)
             await self._stop_one(name)
